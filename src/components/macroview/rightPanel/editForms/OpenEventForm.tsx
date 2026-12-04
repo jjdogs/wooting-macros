@@ -1,7 +1,7 @@
 import { Button, Divider, Text, Textarea, VStack } from '@chakra-ui/react'
 import React, { useCallback, useEffect, useState } from 'react'
 import { useMacroContext } from '../../../../contexts/macroContext'
-import { dialog } from '@tauri-apps/api'
+import { open as openDialog } from '@tauri-apps/plugin-dialog'
 import { sysEventLookup } from '../../../../constants/SystemEventMap'
 import { SystemEventAction } from '../../../../types'
 import { BoxText } from '../EditArea'
@@ -71,7 +71,7 @@ export default function OpenEventForm({
   const onButtonPress = useCallback(
     async (isDirectory: boolean) => {
       if (isDirectory) {
-        const dir = await dialog.open({
+        const dir = await openDialog({
           directory: true,
           multiple: false,
           title: 'Select a directory to open'
@@ -89,7 +89,7 @@ export default function OpenEventForm({
         }
         updateElement(temp, selectedElementId)
       } else {
-        const file = await dialog.open({
+        const file = await openDialog({
           multiple: false,
           title: 'Select a file to open'
         })

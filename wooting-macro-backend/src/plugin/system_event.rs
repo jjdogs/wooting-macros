@@ -8,6 +8,7 @@ use rdev;
 use tokio::sync::mpsc::UnboundedSender;
 use url::Url;
 
+use super::delay::STANDARD_KEYPRESS_DELAY;
 use super::util;
 
 // Frequently used keys within the code.
@@ -91,8 +92,13 @@ impl SystemAction {
                     // Copy the text
                     util::direct_send_hotkey(&send_channel, COPY_HOTKEY.to_vec()).await?;
 
-                    // Delay is required to make Discord, and some other apps cooperate properly.
-                    tokio::time::sleep(time::Duration::from_millis(10)).await;
+                    // Wait until the copy keystrokes have actually been sent (they are queued with a
+                    // per-event delay) and the target app has updated the clipboard.
+                    let queued_events = COPY_HOTKEY.len() as u64 * 2;
+                    tokio::time::sleep(time::Duration::from_millis(
+                        queued_events * STANDARD_KEYPRESS_DELAY + 50,
+                    ))
+                    .await;
 
                     // Transform the text
                     let content = transform_text(

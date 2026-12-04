@@ -14,7 +14,7 @@ import {
   useColorModeValue,
   VStack
 } from '@chakra-ui/react'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo } from 'react'
 import { useMacroContext } from '../../../contexts/macroContext'
 import useRecordingTrigger from '../../../hooks/useRecordingTrigger'
 import { HIDLookup } from '../../../constants/HIDmap'
@@ -40,7 +40,6 @@ export default function TriggerModal({ isOpen, onClose }: Props) {
     }
     return checkIfMouseButtonArray(items)
   }, [items])
-  const [isAllowed, setIsAllowed] = useState(false) // Currently not used
   const secondBg = useColorModeValue('blue.50', 'gray.800')
 
   const getTriggerCanSave = useMemo((): boolean => {
@@ -137,7 +136,7 @@ export default function TriggerModal({ isOpen, onClose }: Props) {
                 minH="42px"
                 bg={secondBg}
                 justifyContent="center"
-                rounded='md'
+                rounded="md"
                 p="9px"
                 shadow="inner"
               >

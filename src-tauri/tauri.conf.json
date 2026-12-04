@@ -1,87 +1,18 @@
 {
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Wootomation",
+  "version": "1.1.0",
+  "identifier": "com.wooting.macros",
   "build": {
     "beforeDevCommand": "yarn dev",
     "beforeBuildCommand": "yarn build",
-    "devPath": "http://localhost:1420",
-    "distDir": "../dist"
+    "devUrl": "http://localhost:1420",
+    "frontendDist": "../dist"
   },
-  "package": {
-    "productName": "Wootomation",
-    "version": "1.1.0"
-  },
-  "tauri": {
-    "allowlist": {
-      "app": {
-        "hide": true,
-        "show": true
-      },
-      "clipboard": {
-        "readText": true,
-        "writeText": true
-      },
-      "dialog": {
-        "open": true
-      },
-      "os": {
-        "all": true
-      },
-      "shell": {
-        "open": true
-      }
-    },
-    "bundle": {
-      "active": true,
-      "category": "Utility",
-      "copyright": "GPL-v3, Wooting 2023",
-      "icon": ["icons/icon.png", "icons/icon.ico"],
-      "deb": {
-        "depends": ["xserver-xorg-input-evdev", "libevdev2"]
-      },
-      "appimage": {
-        "bundleMediaFramework": false
-      },
-      "publisher": "Wooting",
-      "externalBin": [],
-      "identifier": "com.wooting.macros",
-      "longDescription": "Wooting's cross platform macro application for any keyboard or mouse.",
-      "macOS": {
-        "entitlements": null,
-        "exceptionDomain": "",
-        "frameworks": [],
-        "providerShortName": null,
-        "signingIdentity": null
-      },
-      "windows": {
-        "wix": {
-          "bannerPath": "icons/install-banner-493x58.png",
-          "dialogImagePath": "icons/dialog-image-493x312.png",
-          "license": "../LICENSE"
-        },
-        "certificateThumbprint": "641751C7EF318C8D5F908AB7DDD34161375BB34B",
-        "digestAlgorithm": "sha256",
-        "timestampUrl": "http://timestamp.sectigo.com"
-      },
-      "resources": [],
-      "shortDescription": "A macro application by Wooting",
-      "targets": "all"
-    },
-    "security": {
-      "csp": null
-    },
-    "systemTray": {
-      "iconPath": "icon.png",
-      "iconAsTemplate": true
-    },
-    "updater": {
-      "active": true,
-      "endpoints": [
-        "https://github.com/WootingKb/wooting-macros/releases/latest/download/latest.json"
-      ],
-      "dialog": true,
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDREQUQ1NEIxNDQzMzRDRApSV1ROTkVNVVM5WGFCRnJ1bmtMZmtOa0ZwT1dQSWhyZmk4WWJhSmU1YXpaSTBicHVabE02RnVLMAo="
-    },
+  "app": {
     "windows": [
       {
+        "label": "main",
         "fullscreen": false,
         "resizable": true,
         "title": "Wootomation",
@@ -89,9 +20,38 @@
         "height": 768,
         "minWidth": 930,
         "minHeight": 600,
-        "fileDropEnabled": false,
+        "dragDropEnabled": false,
         "focus": false
       }
-    ]
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "category": "Utility",
+    "copyright": "GPL-v3, Wooting 2023",
+    "icon": ["icons/icon.png", "icons/icon.ico"],
+    "publisher": "Wooting",
+    "longDescription": "Wooting's cross platform macro application for any keyboard or mouse.",
+    "shortDescription": "A macro application by Wooting",
+    "targets": "all",
+    "licenseFile": "../LICENSE",
+    "linux": {
+      "deb": {
+        "depends": ["xserver-xorg-input-evdev", "libevdev2"]
+      },
+      "appimage": {
+        "bundleMediaFramework": false
+      }
+    },
+    "windows": {
+      "wix": {
+        "bannerPath": "icons/install-banner-493x58.png",
+        "dialogImagePath": "icons/dialog-image-493x312.png"
+      },
+      "digestAlgorithm": "sha256"
+    }
   }
 }

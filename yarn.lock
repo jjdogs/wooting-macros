@@ -2311,104 +2311,105 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@tauri-apps/api@npm:1.5.0":
-  version: 1.5.0
-  resolution: "@tauri-apps/api@npm:1.5.0"
-  checksum: 12de4b2105456021a57989dac17cbd16dc1c97b956307b3cd3e39360ccbdf5531e6780e6ac6a651bf7a7252a6b6913b1b4cbceca6509302cd56687707e068051
+"@tauri-apps/api@npm:^2.12.0, @tauri-apps/api@npm:^2.13.0":
+  version: 2.13.0
+  resolution: "@tauri-apps/api@npm:2.13.0"
+  checksum: dd2b084d0a4cb81a2e62d078601688fad3141fd11cc9579a749661081b4a0d9e2cfcc423c5f9d9f52833f83cbb56097ee6d24a9d886378cf0694694458af4a05
   languageName: node
   linkType: hard
 
-"@tauri-apps/api@npm:^1.5.3":
-  version: 1.5.3
-  resolution: "@tauri-apps/api@npm:1.5.3"
-  checksum: 396f6f0630ab2cff0700f016eb84a8150cb8f16ec280e43975952448a0243503c0a0421ffa02ed7b79accef354e044dbd457ec9f73bd98273cf920610474bfbb
-  languageName: node
-  linkType: hard
-
-"@tauri-apps/cli-darwin-arm64@npm:1.5.9":
-  version: 1.5.9
-  resolution: "@tauri-apps/cli-darwin-arm64@npm:1.5.9"
+"@tauri-apps/cli-darwin-arm64@npm:2.13.0":
+  version: 2.13.0
+  resolution: "@tauri-apps/cli-darwin-arm64@npm:2.13.0"
   conditions: os=darwin & cpu=arm64
   languageName: node
   linkType: hard
 
-"@tauri-apps/cli-darwin-x64@npm:1.5.9":
-  version: 1.5.9
-  resolution: "@tauri-apps/cli-darwin-x64@npm:1.5.9"
+"@tauri-apps/cli-darwin-x64@npm:2.13.0":
+  version: 2.13.0
+  resolution: "@tauri-apps/cli-darwin-x64@npm:2.13.0"
   conditions: os=darwin & cpu=x64
   languageName: node
   linkType: hard
 
-"@tauri-apps/cli-linux-arm-gnueabihf@npm:1.5.9":
-  version: 1.5.9
-  resolution: "@tauri-apps/cli-linux-arm-gnueabihf@npm:1.5.9"
+"@tauri-apps/cli-linux-arm-gnueabihf@npm:2.13.0":
+  version: 2.13.0
+  resolution: "@tauri-apps/cli-linux-arm-gnueabihf@npm:2.13.0"
   conditions: os=linux & cpu=arm
   languageName: node
   linkType: hard
 
-"@tauri-apps/cli-linux-arm64-gnu@npm:1.5.9":
-  version: 1.5.9
-  resolution: "@tauri-apps/cli-linux-arm64-gnu@npm:1.5.9"
+"@tauri-apps/cli-linux-arm64-gnu@npm:2.13.0":
+  version: 2.13.0
+  resolution: "@tauri-apps/cli-linux-arm64-gnu@npm:2.13.0"
   conditions: os=linux & cpu=arm64 & libc=glibc
   languageName: node
   linkType: hard
 
-"@tauri-apps/cli-linux-arm64-musl@npm:1.5.9":
-  version: 1.5.9
-  resolution: "@tauri-apps/cli-linux-arm64-musl@npm:1.5.9"
+"@tauri-apps/cli-linux-arm64-musl@npm:2.13.0":
+  version: 2.13.0
+  resolution: "@tauri-apps/cli-linux-arm64-musl@npm:2.13.0"
   conditions: os=linux & cpu=arm64 & libc=musl
   languageName: node
   linkType: hard
 
-"@tauri-apps/cli-linux-x64-gnu@npm:1.5.9":
-  version: 1.5.9
-  resolution: "@tauri-apps/cli-linux-x64-gnu@npm:1.5.9"
+"@tauri-apps/cli-linux-riscv64-gnu@npm:2.13.0":
+  version: 2.13.0
+  resolution: "@tauri-apps/cli-linux-riscv64-gnu@npm:2.13.0"
+  conditions: os=linux & cpu=riscv64 & libc=glibc
+  languageName: node
+  linkType: hard
+
+"@tauri-apps/cli-linux-x64-gnu@npm:2.13.0":
+  version: 2.13.0
+  resolution: "@tauri-apps/cli-linux-x64-gnu@npm:2.13.0"
   conditions: os=linux & cpu=x64 & libc=glibc
   languageName: node
   linkType: hard
 
-"@tauri-apps/cli-linux-x64-musl@npm:1.5.9":
-  version: 1.5.9
-  resolution: "@tauri-apps/cli-linux-x64-musl@npm:1.5.9"
+"@tauri-apps/cli-linux-x64-musl@npm:2.13.0":
+  version: 2.13.0
+  resolution: "@tauri-apps/cli-linux-x64-musl@npm:2.13.0"
   conditions: os=linux & cpu=x64 & libc=musl
   languageName: node
   linkType: hard
 
-"@tauri-apps/cli-win32-arm64-msvc@npm:1.5.9":
-  version: 1.5.9
-  resolution: "@tauri-apps/cli-win32-arm64-msvc@npm:1.5.9"
+"@tauri-apps/cli-win32-arm64-msvc@npm:2.13.0":
+  version: 2.13.0
+  resolution: "@tauri-apps/cli-win32-arm64-msvc@npm:2.13.0"
   conditions: os=win32 & cpu=arm64
   languageName: node
   linkType: hard
 
-"@tauri-apps/cli-win32-ia32-msvc@npm:1.5.9":
-  version: 1.5.9
-  resolution: "@tauri-apps/cli-win32-ia32-msvc@npm:1.5.9"
+"@tauri-apps/cli-win32-ia32-msvc@npm:2.13.0":
+  version: 2.13.0
+  resolution: "@tauri-apps/cli-win32-ia32-msvc@npm:2.13.0"
   conditions: os=win32 & cpu=ia32
   languageName: node
   linkType: hard
 
-"@tauri-apps/cli-win32-x64-msvc@npm:1.5.9":
-  version: 1.5.9
-  resolution: "@tauri-apps/cli-win32-x64-msvc@npm:1.5.9"
+"@tauri-apps/cli-win32-x64-msvc@npm:2.13.0":
+  version: 2.13.0
+  resolution: "@tauri-apps/cli-win32-x64-msvc@npm:2.13.0"
   conditions: os=win32 & cpu=x64
   languageName: node
   linkType: hard
 
-"@tauri-apps/cli@npm:^1.5.9":
-  version: 1.5.9
-  resolution: "@tauri-apps/cli@npm:1.5.9"
+"@tauri-apps/cli@npm:^2.13.0":
+  version: 2.13.0
+  resolution: "@tauri-apps/cli@npm:2.13.0"
   dependencies:
-    "@tauri-apps/cli-darwin-arm64": 1.5.9
-    "@tauri-apps/cli-darwin-x64": 1.5.9
-    "@tauri-apps/cli-linux-arm-gnueabihf": 1.5.9
-    "@tauri-apps/cli-linux-arm64-gnu": 1.5.9
-    "@tauri-apps/cli-linux-arm64-musl": 1.5.9
-    "@tauri-apps/cli-linux-x64-gnu": 1.5.9
-    "@tauri-apps/cli-linux-x64-musl": 1.5.9
-    "@tauri-apps/cli-win32-arm64-msvc": 1.5.9
-    "@tauri-apps/cli-win32-ia32-msvc": 1.5.9
-    "@tauri-apps/cli-win32-x64-msvc": 1.5.9
+    "@tauri-apps/cli-darwin-arm64": 2.13.0
+    "@tauri-apps/cli-darwin-x64": 2.13.0
+    "@tauri-apps/cli-linux-arm-gnueabihf": 2.13.0
+    "@tauri-apps/cli-linux-arm64-gnu": 2.13.0
+    "@tauri-apps/cli-linux-arm64-musl": 2.13.0
+    "@tauri-apps/cli-linux-riscv64-gnu": 2.13.0
+    "@tauri-apps/cli-linux-x64-gnu": 2.13.0
+    "@tauri-apps/cli-linux-x64-musl": 2.13.0
+    "@tauri-apps/cli-win32-arm64-msvc": 2.13.0
+    "@tauri-apps/cli-win32-ia32-msvc": 2.13.0
+    "@tauri-apps/cli-win32-x64-msvc": 2.13.0
   dependenciesMeta:
     "@tauri-apps/cli-darwin-arm64":
       optional: true
@@ -2419,6 +2420,8 @@ __metadata:
     "@tauri-apps/cli-linux-arm64-gnu":
       optional: true
     "@tauri-apps/cli-linux-arm64-musl":
+      optional: true
+    "@tauri-apps/cli-linux-riscv64-gnu":
       optional: true
     "@tauri-apps/cli-linux-x64-gnu":
       optional: true
@@ -2432,7 +2435,34 @@ __metadata:
       optional: true
   bin:
     tauri: tauri.js
-  checksum: 044288c79d45937b687b376515adae1b4734328430d6d08de6f17c8faf17eabbef42d6d2b8f30155db4f81ad665bcccff6f4968086f714250d7a6107024903c9
+  checksum: 438fc01103b4061750d086daa452fec5d9c5ba46e272fe4e40957f35929b4f7f407e12892b8bf0226062207f61acdac83623f39be4859b193e436da32562676b
+  languageName: node
+  linkType: hard
+
+"@tauri-apps/plugin-dialog@npm:^2.9.0":
+  version: 2.9.0
+  resolution: "@tauri-apps/plugin-dialog@npm:2.9.0"
+  dependencies:
+    "@tauri-apps/api": ^2.13.0
+  checksum: 512c164ff6ca8423ca73e1cfdfe1dcb782b7d2322e6034eccfcc203846ffec2f26f16eb7fbf5876be7b565fa9ece0087a5730ab3f523d6d33e3945dcd307ab35
+  languageName: node
+  linkType: hard
+
+"@tauri-apps/plugin-log@npm:^2.10.2":
+  version: 2.10.2
+  resolution: "@tauri-apps/plugin-log@npm:2.10.2"
+  dependencies:
+    "@tauri-apps/api": ^2.12.0
+  checksum: 40422af849ba9cf6fa09ed729d9207874579561a867b1ce212d1711c636277fbef577e486115e23008cfd4193f17fb01723543b23129dbea3e9c76460fb64a4a
+  languageName: node
+  linkType: hard
+
+"@tauri-apps/plugin-opener@npm:^2.7.3":
+  version: 2.7.3
+  resolution: "@tauri-apps/plugin-opener@npm:2.7.3"
+  dependencies:
+    "@tauri-apps/api": ^2.12.0
+  checksum: 72a91dd294335fe9233ab8b477ebfa47272f86c4bea88556b53921b6b7e67a5af25d8c01aa50d26eb6793eaf3e50829a247ef8641fdd7a44978090c7f743cac0
   languageName: node
   linkType: hard
 
@@ -6068,15 +6098,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"tauri-plugin-log@https://github.com/tauri-apps/tauri-plugin-log.git#commit=1a369766cf90f3aed9c2b7c68b70bf39081538b3":
-  version: 0.0.0
-  resolution: "tauri-plugin-log@https://github.com/tauri-apps/tauri-plugin-log.git#commit=1a369766cf90f3aed9c2b7c68b70bf39081538b3"
-  dependencies:
-    "@tauri-apps/api": 1.5.0
-  checksum: 5db45c983461059f030a0746600fe86a22cbf508d14449f78bb1d1c39160cf237c962cb3c3d6cfc9b99c78c0fbee7db6e7e1f8cbc63fb1263853b7af7c3c1b78
-  languageName: node
-  linkType: hard
-
 "text-table@npm:^0.2.0":
   version: 0.2.0
   resolution: "text-table@npm:0.2.0"
@@ -6474,8 +6495,11 @@ __metadata:
     "@emotion/styled": ^11.11.0
     "@fontsource/montserrat": ^5.0.16
     "@formkit/auto-animate": 0.8.1
-    "@tauri-apps/api": ^1.5.3
-    "@tauri-apps/cli": ^1.5.9
+    "@tauri-apps/api": ^2.13.0
+    "@tauri-apps/cli": ^2.13.0
+    "@tauri-apps/plugin-dialog": ^2.9.0
+    "@tauri-apps/plugin-log": ^2.10.2
+    "@tauri-apps/plugin-opener": ^2.7.3
     "@types/eslint": ^8.56.2
     "@types/node": ^20.11.17
     "@types/prettier": ^3.0.0
@@ -6494,10 +6518,8 @@ __metadata:
     react: ^18.2.0
     react-dom: ^18.2.0
     react-icons: ^5.0.1
-    tauri-plugin-log: "https://github.com/tauri-apps/tauri-plugin-log.git#commit=1a369766cf90f3aed9c2b7c68b70bf39081538b3"
     typescript: ^5.3.3
     vite: ^5.1.1
-    yarn: ^1.22.21
   languageName: unknown
   linkType: soft
 
@@ -6526,16 +6548,6 @@ __metadata:
   version: 1.10.2
   resolution: "yaml@npm:1.10.2"
   checksum: ce4ada136e8a78a0b08dc10b4b900936912d15de59905b2bf415b4d33c63df1d555d23acb2a41b23cf9fb5da41c256441afca3d6509de7247daa062fd2c5ea5f
-  languageName: node
-  linkType: hard
-
-"yarn@npm:^1.22.21":
-  version: 1.22.21
-  resolution: "yarn@npm:1.22.21"
-  bin:
-    yarn: bin/yarn.js
-    yarnpkg: bin/yarn.js
-  checksum: 791fab07ad55351049361686bcdd25c64a46e2afe2f2fc7587e666aa4f758d7eef80235b921aa09415557ac580ab23305c0181c1b43fed45f357a0c7a77322a1
   languageName: node
   linkType: hard
 

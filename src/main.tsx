@@ -5,7 +5,7 @@ import { theme } from './theme'
 import { ApplicationProvider } from './contexts/applicationContext'
 import { SettingsProvider } from './contexts/settingsContext'
 import '@fontsource/montserrat/800.css'
-import { attachConsole } from 'tauri-plugin-log'
+import { attachConsole } from '@tauri-apps/plugin-log'
 
 // with LogTarget::Webview enabled, this function will print logs to the browser console
 attachConsole()

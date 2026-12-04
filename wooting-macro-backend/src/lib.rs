@@ -11,7 +11,6 @@ use halfbrown::HashMap;
 use itertools::Itertools;
 use log::*;
 use rayon::prelude::*;
-use rdev::simulate;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use tokio::sync::RwLock;
 use tokio::task;
@@ -114,32 +113,30 @@ impl Macro {
     async fn execute(&self, send_channel: UnboundedSender<rdev::EventType>) -> Result<()> {
         for action in &self.sequence {
             match action {
-                ActionEventType::KeyPressEventAction { data } => match data.keytype {
-                    key_press::KeyType::Down => {
-                        // One key press down
-                        send_channel
-                            .send(rdev::EventType::KeyPress(SCANCODE_TO_RDEV[&data.keypress]))?;
+                ActionEventType::KeyPressEventAction { data } => {
+                    let Some(key) = SCANCODE_TO_RDEV.get(&data.keypress).copied() else {
+                        warn!(
+                            "skipping unknown key code {} in macro {}",
+                            data.keypress, self.name
+                        );
+                        continue;
+                    };
+                    match data.keytype {
+                        key_press::KeyType::Down => {
+                            send_channel.send(rdev::EventType::KeyPress(key))?;
+                        }
+                        key_press::KeyType::Up => {
+                            send_channel.send(rdev::EventType::KeyRelease(key))?;
+                        }
+                        key_press::KeyType::DownUp => {
+                            send_channel.send(rdev::EventType::KeyPress(key))?;
+                            // Wait the set delay by user
+                            tokio::time::sleep(time::Duration::from_millis(data.press_duration))
+                                .await;
+                            send_channel.send(rdev::EventType::KeyRelease(key))?;
+                        }
                     }
-                    key_press::KeyType::Up => {
-                        // One key lift up
-                        send_channel.send(rdev::EventType::KeyRelease(
-                            SCANCODE_TO_RDEV[&data.keypress],
-                        ))?;
-                    }
-                    key_press::KeyType::DownUp => {
-                        // Key press
-                        send_channel
-                            .send(rdev::EventType::KeyPress(SCANCODE_TO_RDEV[&data.keypress]))?;
-
-                        // Wait the set delay by user
-                        tokio::time::sleep(time::Duration::from_millis(data.press_duration)).await;
-
-                        // Lift the key
-                        send_channel.send(rdev::EventType::KeyRelease(
-                            SCANCODE_TO_RDEV[&data.keypress],
-                        ))?;
-                    }
-                },
+                }
                 ActionEventType::PhillipsHueEventAction { .. } => {}
                 ActionEventType::OBSEventAction { .. } => {}
                 ActionEventType::DiscordEventAction { .. } => {}
@@ -292,11 +289,11 @@ async fn execute_macro(macros: Macro, channel: UnboundedSender<rdev::EventType>)
 /// Puts a mandatory 0-20 ms delay between each macro execution (depending on the platform).
 fn keypress_executor_sender(mut rchan_execute: UnboundedReceiver<rdev::EventType>) {
     loop {
-        let received_event = match &rchan_execute.blocking_recv() {
-            Some(event) => *event,
+        let received_event = match rchan_execute.blocking_recv() {
+            Some(event) => event,
             None => {
-                error!("Failed to receive an event!");
-                continue;
+                info!("Event channel closed, stopping the key executor.");
+                return;
             }
         };
         plugin::util::direct_send_event(&received_event)
@@ -453,7 +450,7 @@ impl MacroBackend {
             keypress_executor_sender(rchan_execute);
         });
 
-        let _grabber = task::spawn_blocking(move || {
+        let grabber = task::spawn_blocking(move || {
             let keys_pressed: KeysPressed = KeysPressed::default();
 
             rdev::grab(move |event: rdev::Event| {
@@ -577,7 +574,29 @@ impl MacroBackend {
                 }
             })
         });
-        Err(anyhow::Error::msg("Error in grabbing thread!"))
+
+        // Report grab failures (e.g. missing permissions to /dev/input on Linux) instead of
+        // silently dropping them.
+        task::spawn(async move {
+            match grabber.await {
+                Ok(Ok(())) => warn!("Input grabbing stopped."),
+                Ok(Err(err)) => error!(
+                    "Could not grab keyboard/mouse input: {:?}. On Linux, make sure your user is in the `input` group.",
+                    err
+                ),
+                Err(err) => error!("Input grabbing thread crashed: {}", err),
+            }
+        });
+
+        Ok(())
+    }
+
+    /// Runs the backend until the process receives Ctrl+C. Useful for headless operation.
+    pub async fn run_until_ctrl_c(&self) -> Result<()> {
+        self.init().await?;
+        tokio::signal::ctrl_c().await?;
+        info!("Shutting down.");
+        Ok(())
     }
 }
 
@@ -598,5 +617,140 @@ impl Default for MacroBackend {
             triggers: Arc::new(RwLock::from(triggers)),
             is_listening: Arc::new(AtomicBool::new(true)),
         }
+    }
+}
+
+/// Environment variable used to set the log level (e.g. `MACRO_LOG_LEVEL=debug`).
+pub const DEBUG_ENVVAR: &str = "MACRO_LOG_LEVEL";
+
+/// The log level configured through [`DEBUG_ENVVAR`], defaulting to `Info`.
+pub fn configured_log_level() -> LevelFilter {
+    std::env::var(DEBUG_ENVVAR)
+        .ok()
+        .and_then(|s| s.parse::<LevelFilter>().ok())
+        .unwrap_or(LevelFilter::Info)
+}
+
+/// Whether debug-level logging (and the debug UI) is enabled.
+pub fn is_debug() -> bool {
+    configured_log_level() >= LevelFilter::Debug
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+/// Information about the running application, shown in the settings screen.
+pub struct AppInfo {
+    pub version: String,
+    pub os: String,
+    pub os_version: String,
+}
+
+/// Collects the application version and operating system information.
+pub fn app_info() -> AppInfo {
+    let info = os_info::get();
+    AppInfo {
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        os: info.os_type().to_string(),
+        os_version: info.version().to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const KEY_A: u32 = 0x04;
+    const LEFT_CTRL: u32 = 0xE0;
+
+    fn key_macro(trigger: Vec<u32>, keypress: u32) -> Macro {
+        Macro {
+            name: "test".to_string(),
+            icon: String::new(),
+            sequence: vec![ActionEventType::KeyPressEventAction {
+                data: key_press::KeyPress {
+                    keypress,
+                    press_duration: 1,
+                    keytype: key_press::KeyType::DownUp,
+                },
+            }],
+            macro_type: MacroType::Single,
+            trigger: TriggerEventType::KeyPressEvent {
+                data: trigger,
+                allow_while_other_keys: false,
+            },
+            active: true,
+        }
+    }
+
+    fn data_with(macros: Vec<Macro>, collection_active: bool) -> MacroData {
+        MacroData {
+            data: vec![Collection {
+                name: "c".to_string(),
+                icon: String::new(),
+                macros,
+                active: collection_active,
+            }],
+        }
+    }
+
+    #[test]
+    fn triggers_are_indexed_by_modifier_keys() {
+        let data = data_with(vec![key_macro(vec![LEFT_CTRL, KEY_A], KEY_A)], true);
+        let triggers = data.extract_triggers().unwrap();
+        assert!(triggers.contains_key(&LEFT_CTRL));
+        assert!(!triggers.contains_key(&KEY_A));
+    }
+
+    #[test]
+    fn inactive_collections_have_no_triggers() {
+        let data = data_with(vec![key_macro(vec![KEY_A], KEY_A)], false);
+        assert!(data.extract_triggers().unwrap().is_empty());
+    }
+
+    #[test]
+    fn empty_trigger_is_rejected() {
+        let data = data_with(vec![key_macro(vec![], KEY_A)], true);
+        assert!(data.extract_triggers().is_err());
+    }
+
+    #[tokio::test]
+    async fn hotkey_matches_and_sends_keys() {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let macros = vec![key_macro(vec![LEFT_CTRL, KEY_A], KEY_A)];
+
+        assert!(!check_macro_execution_efficiently(
+            vec![LEFT_CTRL],
+            macros.clone(),
+            tx.clone()
+        ));
+        assert!(check_macro_execution_efficiently(
+            vec![LEFT_CTRL, KEY_A],
+            macros,
+            tx
+        ));
+
+        // The held modifier is released first, then the macro presses and releases A.
+        let expected = [
+            rdev::EventType::KeyRelease(rdev::Key::ControlLeft),
+            rdev::EventType::KeyPress(rdev::Key::KeyA),
+            rdev::EventType::KeyRelease(rdev::Key::KeyA),
+        ];
+        for event in expected {
+            let got = tokio::time::timeout(time::Duration::from_secs(2), rx.recv())
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(got, event);
+        }
+    }
+
+    #[tokio::test]
+    async fn unknown_key_codes_do_not_panic() {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        key_macro(vec![KEY_A], 0xFFFF).execute(tx).await.unwrap();
+        assert!(rx.try_recv().is_err());
+        assert!(
+            plugin::util::lift_keys(&[0xFFFF], &tokio::sync::mpsc::unbounded_channel().0).is_ok()
+        );
     }
 }

@@ -45,18 +45,13 @@ pub fn lift_keys(
     pressed_events: &[u32],
     channel_sender: &UnboundedSender<rdev::EventType>,
 ) -> Result<()> {
-    let mut pressed_events_local = pressed_events.to_owned();
+    let modifiers = pressed_events
+        .iter()
+        .filter_map(|id_key| super::super::SCANCODE_TO_RDEV.get(id_key).copied())
+        .filter(|key| RDEV_MODIFIER_KEYS.contains(key));
 
-    pressed_events_local.retain(|id_key| {
-        RDEV_MODIFIER_KEYS
-            .iter()
-            .any(|rdev_key| super::super::SCANCODE_TO_RDEV[id_key] == *rdev_key)
-    });
-
-    for key in pressed_events_local.iter() {
-        channel_sender.send(rdev::EventType::KeyRelease(
-            super::super::SCANCODE_TO_RDEV[key],
-        ))?;
+    for key in modifiers {
+        channel_sender.send(rdev::EventType::KeyRelease(key))?;
     }
 
     Ok(())

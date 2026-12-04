@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api'
+import { invoke } from '@tauri-apps/api/core'
 import { HIDCategory, MouseButton } from './enums'
 import {
   ActionEventType,
@@ -167,5 +167,3 @@ export const scrollbarsStylesDark = {
     borderRadius: 'lg'
   }
 }
-
-

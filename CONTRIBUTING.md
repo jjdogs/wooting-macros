@@ -32,7 +32,7 @@ Once you submit a pull request, one of our core contributors will review it.
 - [Rust](https://www.rust-lang.org/tools/install)
 - [Node.js](https://nodejs.org/en/) (Recommended >=16.10)
 - [Yarn (latest)](https://yarnpkg.com/getting-started)
-- [Tauri's prequisites](https://tauri.app/v1/guides/getting-started/prerequisites/)
+- [Tauri's prerequisites](https://v2.tauri.app/start/prerequisites/) (the app uses Tauri 2)
 - For windows installations, you will need to have C++ build tools - see the information on the Rust link above on how to install them.
 
 ## Building
@@ -51,6 +51,12 @@ yarn install
 ```
 
 [**Linux Only**]
+On Debian/Ubuntu (22.04 or newer) the build dependencies can be installed with:
+
+```
+sudo apt-get install libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev libevdev-dev libxdo-dev
+```
+
 When you have the setup ready there is additional dependencies you must install on Linux to make the grabbing work, namely the ``xserver-xorg-input-evdev`` and ``libevdev2`` libraries. You might also need to add yourself to the ``input`` group. For more information, please look at the https://github.com/Narsil/rdev library instructions.
 
 ### Good practices
@@ -77,11 +83,19 @@ yarn tauri dev
 
 Note: The development server might take a long time to initialize the frontend - this will not be the case when the application is built in release mode.
 
-In order to see the logging in the terminal, you should set your environmental variables like so:
+In order to see more detailed logging in the terminal, set the log level through the ``MACRO_LOG_LEVEL`` environment variable (``error``, ``warn``, ``info``, ``debug`` or ``trace``; default ``info``), for example:
 
 ```
-RUST_LOG = info
+MACRO_LOG_LEVEL=debug yarn tauri dev
 ```
+
+The backend can also run on its own, without the window, from the ``wooting-macro-backend`` folder (stop it with Ctrl+C):
+
+```
+cargo run
+```
+
+Backend unit tests are run with ``cargo test`` in the ``wooting-macro-backend`` folder.
 
 ### Deploying
 
@@ -91,7 +105,7 @@ To make a production build, run:
 yarn tauri build
 ```
 
-Note that you might be required to sign the application on MS Windows. If this is the case and the build fails, you can remove the ``"windows"`` certificate section in the ``"tauri"`` part of the ``tauri.conf.json``. Note that distributing the unsigned application is not recommended as it might be problematic for anti-virus and anti-cheat software.
+The resulting installers are placed in ``src-tauri/target/release/bundle``. The builds are not code-signed; to sign Windows builds, add your certificate to ``bundle.windows`` in ``src-tauri/tauri.conf.json``. Note that distributing the unsigned application is not recommended as it might be problematic for anti-virus and anti-cheat software.
 
 ## Additional details for adding a new functionality
 Adding new functionality requires work in both the backend and frontend. There are two types of functionality that can be added:

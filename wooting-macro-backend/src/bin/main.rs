@@ -9,9 +9,14 @@ async fn main() {
 
     info!("Running only backend");
 
+    if let Err(e) = MacroBackend::generate_directories() {
+        error!("Unable to create config directories: {}", e);
+    }
+
     let backend = MacroBackend::default();
 
-    if let Err(e) = backend.init().await {
-        eprintln!("Initialization error: {}", e);
-    };
+    if let Err(e) = backend.run_until_ctrl_c().await {
+        error!("Backend error: {}", e);
+        std::process::exit(1);
+    }
 }

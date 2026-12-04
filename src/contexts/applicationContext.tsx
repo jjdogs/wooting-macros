@@ -12,8 +12,8 @@ import { useToast } from '@chakra-ui/react'
 import { ViewState } from '../constants/enums'
 import { AppState, Collection, CurrentSelection, MacroData } from '../types'
 import { isDebug, updateBackendConfig } from '../constants/utils'
-import { error } from 'tauri-plugin-log'
-import { invoke } from '@tauri-apps/api'
+import { error } from '@tauri-apps/plugin-log'
+import { invoke } from '@tauri-apps/api/core'
 
 interface ApplicationProviderProps {
   children: ReactNode

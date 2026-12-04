@@ -10,12 +10,12 @@ import { openDiscordLink, openGithubLink } from '../../constants/externalLinks'
 import { SettingsCategory } from '../../constants/enums'
 import { SettingsGroup } from '../../constants/SettingsMap'
 import SettingsButton from './SettingsButton'
-import { SetStateAction, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { DiscordIcon, GithubIcon } from '../icons'
 import useScrollbarStyles from '../../hooks/useScrollbarStyles'
 import useBorderColour from '../../hooks/useBorderColour'
-import { error } from 'tauri-plugin-log'
-import { app, os } from '@tauri-apps/api'
+import { error } from '@tauri-apps/plugin-log'
+import { invoke } from '@tauri-apps/api/core'
 
 interface Props {
   pageIndex: number
@@ -40,33 +40,12 @@ export default function SettingsLeftPanel({
   )
 
   useEffect(() => {
-    const getOSType = async () => {
-      const opersys = await os.type()
-      const osVersion = await os.version()
-      switch (opersys) {
-        case 'Linux':
-          setOsText(`${opersys} (${osVersion})`)
-          break
-        case 'Darwin':
-          setOsText(`${opersys} (${osVersion})`)
-          break
-        case 'Windows_NT':
-          setOsText(`Windows (${osVersion})`)
-          break
-
-        default:
-          break
-      }
-    }
-
-    app
-      .getVersion()
-      .then((version: SetStateAction<string | undefined>) =>
+    invoke<{ version: string; os: string; osVersion: string }>('app_info')
+      .then(({ version, os, osVersion }) => {
         setVersionText(version)
-      )
-      .catch(error)
-
-    getOSType().catch((err) => error(err))
+        setOsText(`${os} (${osVersion})`)
+      })
+      .catch((err) => error(String(err)))
   }, [])
 
   return (

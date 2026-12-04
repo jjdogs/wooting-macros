@@ -9,9 +9,9 @@ import { useCallback, useMemo } from 'react'
 import useScrollbarStyles from '../../hooks/useScrollbarStyles'
 import useMainBgColour from '../../hooks/useMainBgColour'
 import useBorderColour from '../../hooks/useBorderColour'
-import { error } from 'tauri-plugin-log'
+import { error } from '@tauri-apps/plugin-log'
 
-import { SearchBar } from "../leftPanel/SearchBar";
+import { SearchBar } from '../leftPanel/SearchBar'
 
 interface Props {
   onOpenSettingsModal: () => void
