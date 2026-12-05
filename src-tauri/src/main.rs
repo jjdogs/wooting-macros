@@ -184,11 +184,40 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
-#[tokio::main(flavor = "multi_thread", worker_threads = 10)]
+/// Works around WebKitGTK rendering problems that leave the window blank or crash it on some
+/// Linux setups (Wayland, NVIDIA). Values the user has set themselves are left alone.
+#[cfg(target_os = "linux")]
+fn apply_linux_webview_workarounds() {
+    let set_default = |key: &str, value: &str| {
+        if std::env::var_os(key).is_none() {
+            std::env::set_var(key, value);
+        }
+    };
+    set_default("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    set_default("WEBKIT_DISABLE_COMPOSITING_MODE", "1");
+    if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        // NVIDIA drivers crash with "explicit sync is used, but no acquire point is set".
+        set_default("__NV_DISABLE_EXPLICIT_SYNC", "1");
+    }
+}
+
+fn main() -> Result<(), Error> {
+    // Environment variables must be set before any other threads are started.
+    #[cfg(target_os = "linux")]
+    apply_linux_webview_workarounds();
+
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(10)
+        .enable_all()
+        .build()
+        .context("unable to start the async runtime")?
+        .block_on(run())
+}
+
 /// Spawn the backend thread.
 /// Note: this doesn't work on macOS since we cannot give the thread the proper permissions
 /// (will crash on key grab/listen)
-async fn main() -> Result<(), Error> {
+async fn run() -> Result<(), Error> {
     // Share our Tokio runtime with Tauri so commands and the backend run on the same runtime.
     tauri::async_runtime::set(tokio::runtime::Handle::current());
 
@@ -210,7 +239,10 @@ async fn main() -> Result<(), Error> {
             info!("{}, {argv:?}, {cwd}", app.package_info().name);
             set_window_visible(app, true);
             if let Err(err) = app.emit("single-instance", ()) {
-                error!("Couldn't notify the frontend about a second instance: {}", err);
+                error!(
+                    "Couldn't notify the frontend about a second instance: {}",
+                    err
+                );
             }
         }))
         .plugin(
@@ -260,9 +292,8 @@ async fn main() -> Result<(), Error> {
         ])
         .setup(move |app| {
             let app_name = app.package_info().name.clone();
-            init_autostart(&app_name, set_autolaunch).unwrap_or_else(|err| {
-                error!("error changing the autostart options: {}", err)
-            });
+            init_autostart(&app_name, set_autolaunch)
+                .unwrap_or_else(|err| error!("error changing the autostart options: {}", err));
 
             // Start grabbing input only once logging is set up, so startup errors (such as
             // missing permissions for /dev/input on Linux) end up in the log.

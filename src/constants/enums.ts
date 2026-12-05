@@ -4,18 +4,18 @@ export enum ViewState {
   Editview
 }
 
-/** Currently unused */
 export enum MacroType {
   Single,
+  Release,
   Toggle,
   OnHold // TODO: need to add space later when displaying the macro type name text
 }
 
-/** Currently unused */
 export const MacroTypeDefinitions: string[] = [
-  'The macro will play once after the trigger key(s) is pressed.',
-  'The macro will continuously repeat until the trigger key(s) is pressed again.',
-  'The macro will only play while the trigger key(s) is pressed.'
+  'Single: The macro will play once after the trigger key(s) is pressed.',
+  'Release: The macro will play once after the trigger key(s) is released.',
+  'Toggle: The macro will continuously repeat until the trigger key(s) is pressed again.',
+  'On Hold: The macro will repeat while the trigger key(s) is held.'
 ]
 
 export enum KeyType {
@@ -43,10 +43,9 @@ export enum HIDCategory {
   Numpad,
   Function, // F1-24
   Modifier,
-  Navigation, // arrow keys and pg up, pg down, etc
+  Navigation // arrow keys and pg up, pg down, etc
 }
 
 /** To be Expanded */
-export enum PluginGroup {
-  // e.g. PhillipsHue, or OBS
-}
+export enum PluginGroup {}
+// e.g. PhillipsHue, or OBS

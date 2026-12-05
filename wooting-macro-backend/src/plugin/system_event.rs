@@ -77,12 +77,27 @@ impl SystemAction {
                 }
 
                 ClipboardAction::PasteUserDefinedString { data } => {
-                    ClipboardContext::new()
-                        .map_err(|err| anyhow::Error::msg(err.to_string()))?
-                        .set_contents(data.to_owned())
+                    let mut ctx = ClipboardContext::new()
+                        .map_err(|err| anyhow::Error::msg(err.to_string()))?;
+
+                    // Remember what the user had copied so it can be put back afterwards.
+                    // Non-text clipboard contents (e.g. images) can't be read and aren't restored.
+                    let previous = ctx.get_contents().ok();
+
+                    ctx.set_contents(data.to_owned())
                         .map_err(|err| anyhow::Error::msg(err.to_string()))?;
 
                     util::direct_send_hotkey(&send_channel, PASTE_HOTKEY.to_vec()).await?;
+
+                    if let Some(previous) = previous {
+                        // Give the target app time to receive the paste before restoring.
+                        tokio::time::sleep(
+                            hotkey_send_time(&PASTE_HOTKEY) + CLIPBOARD_RESTORE_DELAY,
+                        )
+                        .await;
+                        ctx.set_contents(previous)
+                            .map_err(|err| anyhow::Error::msg(err.to_string()))?;
+                    }
                 }
 
                 ClipboardAction::Sarcasm => {
@@ -94,10 +109,9 @@ impl SystemAction {
 
                     // Wait until the copy keystrokes have actually been sent (they are queued with a
                     // per-event delay) and the target app has updated the clipboard.
-                    let queued_events = COPY_HOTKEY.len() as u64 * 2;
-                    tokio::time::sleep(time::Duration::from_millis(
-                        queued_events * STANDARD_KEYPRESS_DELAY + 50,
-                    ))
+                    tokio::time::sleep(
+                        hotkey_send_time(&COPY_HOTKEY) + time::Duration::from_millis(50),
+                    )
                     .await;
 
                     // Transform the text
@@ -116,6 +130,14 @@ impl SystemAction {
         }
         Ok(())
     }
+}
+
+/// How long to wait after pasting before the previous clipboard contents are restored.
+const CLIPBOARD_RESTORE_DELAY: time::Duration = time::Duration::from_millis(300);
+
+/// Time it takes the executor to send a hotkey (each press and release is queued with a delay).
+fn hotkey_send_time(hotkey: &[rdev::Key]) -> time::Duration {
+    time::Duration::from_millis(hotkey.len() as u64 * 2 * STANDARD_KEYPRESS_DELAY)
 }
 
 /// Transforms the text into a sarcastic version.

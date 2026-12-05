@@ -1,7 +1,7 @@
 #[cfg(not(debug_assertions))]
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::{thread, time};
 
 use anyhow::{bail, Error, Result};
@@ -39,9 +39,10 @@ pub mod plugin;
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 /// Type of a macro. Currently only Single is implemented. Others have been postponed for now.
 ///
-/// ! **UNIMPLEMENTED** - Only the `Single` macro type is implemented for now. Feel free to contribute ideas.
 pub enum MacroType {
     Single,
+    // Single macro fire when the trigger is released
+    Release,
     // Single macro fire
     Toggle,
     // press to start, press to finish cycle and terminate
@@ -104,6 +105,9 @@ pub struct Macro {
     pub macro_type: MacroType,
     pub trigger: TriggerEventType,
     pub active: bool,
+    /// Optional: Maximum number of loop iterations for Toggle macros (None = infinite)
+    #[serde(default)]
+    pub loop_count: Option<u32>,
 }
 
 impl Macro {
@@ -158,6 +162,49 @@ impl Macro {
         }
         Ok(())
     }
+
+    /// Identifies a macro for tracking running loops. Names alone are not unique (two macros in
+    /// different collections can share a name), so the trigger is included as well.
+    fn run_key(&self) -> String {
+        format!("{}|{:?}", self.name, self.trigger)
+    }
+
+    /// The input whose release ends an OnHold macro or fires a Release macro.
+    fn release_key(&self) -> Option<u32> {
+        match &self.trigger {
+            TriggerEventType::KeyPressEvent { data, .. } => data.last().copied(),
+            TriggerEventType::MouseEvent { data } => Some(data.into()),
+        }
+    }
+
+    /// Releases every key and mouse button the sequence may hold down.
+    /// Used when a looping macro is stopped mid-sequence so nothing stays stuck.
+    fn release_held_inputs(&self, send_channel: &UnboundedSender<rdev::EventType>) {
+        for action in &self.sequence {
+            let event = match action {
+                ActionEventType::KeyPressEventAction { data } => match data.keytype {
+                    key_press::KeyType::Up => continue,
+                    _ => match SCANCODE_TO_RDEV.get(&data.keypress) {
+                        Some(key) => rdev::EventType::KeyRelease(*key),
+                        None => continue,
+                    },
+                },
+                ActionEventType::MouseEventAction {
+                    data: mouse::MouseAction::Press { data },
+                } => match data {
+                    mouse::MousePressAction::Down { button }
+                    | mouse::MousePressAction::DownUp { button, .. } => {
+                        rdev::EventType::ButtonRelease(button.into())
+                    }
+                    _ => continue,
+                },
+                _ => continue,
+            };
+            send_channel
+                .send(event)
+                .unwrap_or_else(|err| error!("Error releasing held input: {}", err));
+        }
+    }
 }
 
 /// Collections are groups of macros.
@@ -166,6 +213,92 @@ type Collections = Vec<Collection>;
 /// Hashmap to check the first trigger key of each macro.
 type MacroTriggerLookup = HashMap<u32, Vec<Macro>>;
 
+/// A looping macro that is currently running.
+#[derive(Debug)]
+pub struct RunningMacro {
+    handle: tokio::task::JoinHandle<()>,
+    macros: Macro,
+    channel: UnboundedSender<rdev::EventType>,
+    /// HID code whose release stops the macro (OnHold only).
+    stop_key: Option<u32>,
+}
+
+impl RunningMacro {
+    fn stop(self) {
+        self.handle.abort();
+        self.macros.release_held_inputs(&self.channel);
+    }
+}
+
+/// Tracks active looping (Toggle/OnHold) macros by [`Macro::run_key`].
+type ActiveToggleMacros = Arc<Mutex<HashMap<String, RunningMacro>>>;
+
+/// Release-type macros whose trigger has been pressed, keyed by the input whose release fires them.
+type PendingReleaseMacros = Arc<Mutex<HashMap<u32, Vec<Macro>>>>;
+
+/// Shared runtime state for macros that outlive a single key press.
+#[derive(Debug, Clone, Default)]
+pub struct MacroRuntime {
+    active_toggles: ActiveToggleMacros,
+    pending_releases: PendingReleaseMacros,
+}
+
+impl MacroRuntime {
+    /// Stops all looping macros and forgets pending Release macros.
+    pub fn stop_all(&self) {
+        let running: Vec<RunningMacro> = self
+            .active_toggles
+            .lock()
+            .map(|mut map| map.drain().map(|(_, running)| running).collect())
+            .unwrap_or_default();
+        for macro_run in running {
+            info!("Stopping looping macro: {}", macro_run.macros.name);
+            macro_run.stop();
+        }
+        if let Ok(mut pending) = self.pending_releases.lock() {
+            pending.clear();
+        }
+    }
+
+    /// Handles a released key or mouse button: stops OnHold macros and fires Release macros.
+    fn on_release(&self, released: u32, channel: &UnboundedSender<rdev::EventType>) {
+        let to_stop: Vec<RunningMacro> = match self.active_toggles.lock() {
+            Ok(mut map) => {
+                let keys: Vec<String> = map
+                    .iter()
+                    .filter(|(_, running)| running.stop_key == Some(released))
+                    .map(|(key, _)| key.clone())
+                    .collect();
+                keys.iter().filter_map(|key| map.remove(key)).collect()
+            }
+            Err(_) => vec![],
+        };
+        for running in to_stop {
+            info!(
+                "Trigger released, stopping onhold macro: {}",
+                running.macros.name
+            );
+            running.stop();
+        }
+
+        let fire = self
+            .pending_releases
+            .lock()
+            .ok()
+            .and_then(|mut pending| pending.remove(&released))
+            .unwrap_or_default();
+        for macros in fire {
+            info!("Trigger released, executing release macro: {}", macros.name);
+            let channel = channel.clone();
+            task::spawn(async move {
+                if let Err(error) = macros.execute(channel).await {
+                    error!("error executing macro: {}", error);
+                }
+            });
+        }
+    }
+}
+
 /// State of the application in RAM (RWlock).
 #[derive(Debug)]
 pub struct MacroBackend {
@@ -173,6 +306,7 @@ pub struct MacroBackend {
     pub config: Arc<RwLock<ApplicationConfig>>,
     pub triggers: Arc<RwLock<MacroTriggerLookup>>,
     pub is_listening: Arc<AtomicBool>,
+    pub runtime: MacroRuntime,
 }
 
 ///MacroData is the main data structure that contains all macro data.
@@ -260,28 +394,128 @@ pub struct Collection {
 
 /// Executes a given macro (according to its type).
 ///
-/// ! **UNIMPLEMENTED** - Only Single macro type is implemented for now.
-async fn execute_macro(macros: Macro, channel: UnboundedSender<rdev::EventType>) {
+/// Toggle and OnHold macros loop and are tracked in the runtime so they can be stopped later.
+/// Release macros are remembered and run once their trigger is released.
+/// `is_repeat` is true for key presses generated by the OS auto-repeat while a key is held.
+fn execute_macro(
+    macros: Macro,
+    channel: UnboundedSender<rdev::EventType>,
+    runtime: &MacroRuntime,
+    is_repeat: bool,
+) {
     match macros.macro_type {
         MacroType::Single => {
             info!("\nEXECUTING A SINGLE MACRO: {:#?}", macros.name);
 
-            let cloned_channel = channel;
-
             task::spawn(async move {
-                if let Err(error) = macros.execute(cloned_channel).await {
+                if let Err(error) = macros.execute(channel).await {
                     error!("error executing macro: {}", error);
                 }
             });
         }
+        MacroType::Release => {
+            let Some(release_key) = macros.release_key() else {
+                return;
+            };
+            let Ok(mut pending) = runtime.pending_releases.lock() else {
+                return;
+            };
+            let waiting = pending.entry(release_key).or_default();
+            // Auto-repeat sends more presses while held; only queue the macro once.
+            if !waiting.iter().any(|m| m.run_key() == macros.run_key()) {
+                debug!("Waiting for trigger release to run macro: {}", macros.name);
+                waiting.push(macros);
+            }
+        }
         MacroType::Toggle => {
-            //Postponed
-            //execute_macro_toggle(&macros).await;
+            // Holding the trigger must not keep switching the macro on and off.
+            if is_repeat {
+                return;
+            }
+            let Ok(mut active) = runtime.active_toggles.lock() else {
+                return;
+            };
+            let key = macros.run_key();
+
+            // Check if this toggle macro is already running (a finished loop counts as stopped)
+            let running = active
+                .remove(&key)
+                .filter(|running| !running.handle.is_finished());
+            if let Some(running) = running {
+                info!("Stopping toggle macro: {}", macros.name);
+                running.stop();
+            } else {
+                info!("Starting toggle macro: {}", macros.name);
+                active.insert(key, spawn_macro_loop(macros, channel, None));
+            }
         }
         MacroType::OnHold => {
-            //Postponed
-            //execute_macro_onhold(&macros).await;
+            let Ok(mut active) = runtime.active_toggles.lock() else {
+                return;
+            };
+            let key = macros.run_key();
+
+            // Holding a key auto-repeats its press event, so ignore presses while already running
+            if active
+                .get(&key)
+                .is_some_and(|running| !running.handle.is_finished())
+            {
+                return;
+            }
+
+            // Only the last trigger key is released physically; modifiers get lifted by the app itself
+            let stop_key = macros.release_key();
+
+            info!("\nSTARTING ONHOLD MACRO: {:#?}", macros.name);
+            active.insert(key, spawn_macro_loop(macros, channel, stop_key));
         }
+    }
+}
+
+/// Spawns a task that repeats the macro until aborted or until its loop count is reached.
+fn spawn_macro_loop(
+    macros: Macro,
+    channel: UnboundedSender<rdev::EventType>,
+    stop_key: Option<u32>,
+) -> RunningMacro {
+    let loop_macro = macros.clone();
+    let loop_channel = channel.clone();
+
+    let handle = task::spawn(async move {
+        let mut iteration = 0u32;
+        loop {
+            // Check if we've reached the loop limit
+            if let Some(max_loops) = loop_macro.loop_count {
+                if iteration >= max_loops {
+                    info!(
+                        "Macro {} reached loop limit of {}",
+                        loop_macro.name, max_loops
+                    );
+                    break;
+                }
+            }
+
+            if let Err(error) = loop_macro.execute(loop_channel.clone()).await {
+                error!("error executing looping macro: {}", error);
+                break;
+            }
+
+            iteration += 1;
+
+            // Small delay between iterations to prevent overwhelming the system
+            tokio::time::sleep(time::Duration::from_millis(10)).await;
+        }
+        info!(
+            "Macro {} stopped after {} iterations",
+            loop_macro.name, iteration
+        );
+    });
+
+    RunningMacro {
+        handle,
+        macros,
+        channel,
+        stop_key,
     }
 }
 
@@ -311,81 +545,59 @@ fn keypress_executor_sender(mut rchan_execute: UnboundedReceiver<rdev::EventType
 /// `trigger_overview` - Macros that need to be checked. Should be picked by matching the hashtable of triggers, and those should be checked here.
 ///
 /// `channel_sender` - a copy of the channel sender to use later when executing various macros.
+///
+/// `runtime` - state of looping and release-triggered macros.
+///
+/// `is_repeat` - whether this press is an OS auto-repeat of a key that is already held.
 fn check_macro_execution_efficiently(
     pressed_events: Vec<u32>,
     trigger_overview: Vec<Macro>,
     channel_sender: UnboundedSender<rdev::EventType>,
+    runtime: &MacroRuntime,
+    is_repeat: bool,
 ) -> bool {
-    let trigger_overview_print = trigger_overview.clone();
-
-    trace!("Got data: {:?}", trigger_overview_print);
+    trace!("Got data: {:?}", trigger_overview);
     trace!("Got keys: {:?}", pressed_events);
+
+    let Some(last_pressed) = pressed_events.last() else {
+        return false;
+    };
 
     let mut output = false;
     for macros in &trigger_overview {
-        match &macros.trigger {
-            TriggerEventType::KeyPressEvent { data, .. } => {
-                match data.len() {
-                    1 => {
-                        if pressed_events == *data {
-                            debug!("MATCHED MACRO singlekey: {:#?}", pressed_events);
-
-                            let channel_clone_execute = channel_sender.clone();
-                            let macro_clone_execute = macros.clone();
-
-                            // We don't need this here as there can't be a single key that's a modifier
-                            // plugin::util::lift_keys(data, &channel_clone_execute);
-
-                            task::spawn(async move {
-                                execute_macro(macro_clone_execute, channel_clone_execute).await;
-                            });
-                            output = true;
-                        }
-                    }
-                    2..=4 => {
-                        // This check makes sure the modifier keys (up to 3 keys in each trigger) can be of any order, and ensures the last key must match to the proper one.
-                        if data[..(data.len() - 1)]
-                            .iter()
-                            .all(|x| pressed_events[..(pressed_events.len() - 1)].contains(x))
-                            && pressed_events[pressed_events.len() - 1] == data[data.len() - 1]
-                        {
-                            debug!("MATCHED MACRO multikey: {:#?}", pressed_events);
-
-                            let channel_clone_execute = channel_sender.clone();
-                            let macro_clone_execute = macros.clone();
-
-                            // This releases any trigger keys that have been held to make macros more reliable when used with modifier hotkeys.
-                            plugin::util::lift_keys(data, &channel_clone_execute)
-                                .unwrap_or_else(|err| error!("Error lifting keys: {}", err));
-
-                            task::spawn(async move {
-                                execute_macro(macro_clone_execute, channel_clone_execute).await;
-                            });
-                            output = true;
-                        }
-                    }
-                    _ => (),
+        let matched = match &macros.trigger {
+            TriggerEventType::KeyPressEvent { data, .. } => match data.len() {
+                1 => pressed_events == *data,
+                // This check makes sure the modifier keys (up to 3 keys in each trigger) can be of any order, and ensures the last key must match to the proper one.
+                2..=4 => {
+                    data[..(data.len() - 1)]
+                        .iter()
+                        .all(|x| pressed_events[..(pressed_events.len() - 1)].contains(x))
+                        && last_pressed == &data[data.len() - 1]
                 }
-            }
+                _ => false,
+            },
             TriggerEventType::MouseEvent { data } => {
-                let event_to_check: Vec<u32> = vec![data.into()];
+                let button: u32 = data.into();
+                pressed_events == [button]
+            }
+        };
 
-                trace!(
-                    "CheckMacroExec: Converted mouse buttons to vec<u32>\n {:#?}",
-                    event_to_check
-                );
+        if !matched {
+            continue;
+        }
+        debug!("MATCHED MACRO {}: {:?}", macros.name, pressed_events);
 
-                if event_to_check == pressed_events {
-                    let channel_clone = channel_sender.clone();
-                    let macro_clone = macros.clone();
-
-                    task::spawn(async move {
-                        execute_macro(macro_clone, channel_clone).await;
-                    });
-                    output = true;
-                }
+        if let TriggerEventType::KeyPressEvent { data, .. } = &macros.trigger {
+            if data.len() > 1 {
+                // This releases any trigger keys that have been held to make macros more reliable when used with modifier hotkeys.
+                plugin::util::lift_keys(data, &channel_sender)
+                    .unwrap_or_else(|err| error!("Error lifting keys: {}", err));
             }
         }
+
+        execute_macro(macros.clone(), channel_sender.clone(), runtime, is_repeat);
+        output = true;
     }
 
     output
@@ -416,10 +628,16 @@ impl MacroBackend {
     /// Sets whether the backend should process keys that it listens to. Disabling disables the processing logic, but the app still grabs the keys.
     pub fn set_is_listening(&self, is_listening: bool) {
         self.is_listening.store(is_listening, Ordering::Relaxed);
+        if !is_listening {
+            // Disabling macro output must also stop macros that are still looping.
+            self.runtime.stop_all();
+        }
     }
     /// Sets the macros from the frontend to the files. This function is here to completely split the frontend off.
     pub async fn set_macros(&self, macros: MacroData) -> Result<()> {
         macros.write_to_file()?;
+        // Running loops belong to the old macros (which may have been edited or deleted).
+        self.runtime.stop_all();
         *self.triggers.write().await = macros.extract_triggers()?;
         *self.data.write().await = macros;
         Ok(())
@@ -441,6 +659,7 @@ impl MacroBackend {
 
         let inner_triggers = self.triggers.clone();
         let inner_is_listening = self.is_listening.clone();
+        let inner_runtime = self.runtime.clone();
 
         // Spawn the channels
         let (schan_execute, rchan_execute) = tokio::sync::mpsc::unbounded_channel();
@@ -460,9 +679,11 @@ impl MacroBackend {
                             debug!("Key Pressed RAW: {:?}", key);
                             let key_to_push = key;
 
+                            let is_repeat;
                             let pressed_keys_copy_converted: Vec<u32> = {
                                 let mut keys_pressed = keys_pressed.0.blocking_write();
 
+                                is_repeat = keys_pressed.contains(&key_to_push);
                                 keys_pressed.push(key_to_push);
 
                                 *keys_pressed = keys_pressed.clone().into_iter().unique().collect();
@@ -509,6 +730,8 @@ impl MacroBackend {
                                         pressed_keys_copy_converted,
                                         check_these_macros,
                                         channel_copy_send,
+                                        &inner_runtime,
+                                        is_repeat,
                                     )
                                 } else {
                                     false
@@ -524,6 +747,10 @@ impl MacroBackend {
 
                         rdev::EventType::KeyRelease(key) => {
                             keys_pressed.0.blocking_write().retain(|x| *x != key);
+
+                            if let Some(hid) = SCANCODE_TO_HID.get(&key) {
+                                inner_runtime.on_release(*hid, &schan_execute);
+                            }
 
                             debug!("Key state: {:?}", keys_pressed.0.blocking_read());
 
@@ -547,11 +774,12 @@ impl MacroBackend {
                                 };
 
                             let channel_clone = schan_execute.clone();
-
                             let should_grab = check_macro_execution_efficiently(
                                 vec![converted_button_to_u32],
                                 check_these_macros,
                                 channel_clone,
+                                &inner_runtime,
+                                false,
                             );
 
                             // Left mouse button never gets consumed to allow users to control their PC.
@@ -563,6 +791,10 @@ impl MacroBackend {
                         }
                         rdev::EventType::ButtonRelease(button) => {
                             debug!("Button released: {:?}", button);
+
+                            if let Some(hid) = BUTTON_TO_HID.get(&button) {
+                                inner_runtime.on_release(*hid, &schan_execute);
+                            }
 
                             Some(event)
                         }
@@ -616,6 +848,7 @@ impl Default for MacroBackend {
             )),
             triggers: Arc::new(RwLock::from(triggers)),
             is_listening: Arc::new(AtomicBool::new(true)),
+            runtime: MacroRuntime::default(),
         }
     }
 }
@@ -679,6 +912,7 @@ mod tests {
                 allow_while_other_keys: false,
             },
             active: true,
+            loop_count: None,
         }
     }
 
@@ -718,15 +952,21 @@ mod tests {
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let macros = vec![key_macro(vec![LEFT_CTRL, KEY_A], KEY_A)];
 
+        let runtime = MacroRuntime::default();
+
         assert!(!check_macro_execution_efficiently(
             vec![LEFT_CTRL],
             macros.clone(),
-            tx.clone()
+            tx.clone(),
+            &runtime,
+            false
         ));
         assert!(check_macro_execution_efficiently(
             vec![LEFT_CTRL, KEY_A],
             macros,
-            tx
+            tx,
+            &runtime,
+            false
         ));
 
         // The held modifier is released first, then the macro presses and releases A.
@@ -752,5 +992,118 @@ mod tests {
         assert!(
             plugin::util::lift_keys(&[0xFFFF], &tokio::sync::mpsc::unbounded_channel().0).is_ok()
         );
+    }
+
+    fn typed_macro(macro_type: MacroType, loop_count: Option<u32>) -> Macro {
+        Macro {
+            macro_type,
+            loop_count,
+            ..key_macro(vec![KEY_A], KEY_A)
+        }
+    }
+
+    fn is_running(runtime: &MacroRuntime) -> bool {
+        runtime
+            .active_toggles
+            .lock()
+            .unwrap()
+            .values()
+            .any(|running| !running.handle.is_finished())
+    }
+
+    #[tokio::test]
+    async fn toggle_starts_and_stops_and_ignores_auto_repeat() {
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let runtime = MacroRuntime::default();
+        let macros = vec![typed_macro(MacroType::Toggle, None)];
+
+        check_macro_execution_efficiently(vec![KEY_A], macros.clone(), tx.clone(), &runtime, false);
+        assert!(is_running(&runtime));
+
+        // Holding the key (auto-repeat) must not stop it.
+        check_macro_execution_efficiently(vec![KEY_A], macros.clone(), tx.clone(), &runtime, true);
+        assert!(is_running(&runtime));
+
+        // A new press stops it.
+        check_macro_execution_efficiently(vec![KEY_A], macros, tx, &runtime, false);
+        assert!(!is_running(&runtime));
+    }
+
+    #[tokio::test]
+    async fn loop_count_limits_iterations() {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let runtime = MacroRuntime::default();
+        let macros = vec![typed_macro(MacroType::Toggle, Some(3))];
+
+        check_macro_execution_efficiently(vec![KEY_A], macros, tx, &runtime, false);
+        tokio::time::sleep(time::Duration::from_millis(200)).await;
+
+        let mut presses = 0;
+        while let Ok(event) = rx.try_recv() {
+            if matches!(event, rdev::EventType::KeyPress(_)) {
+                presses += 1;
+            }
+        }
+        assert_eq!(presses, 3);
+        assert!(!is_running(&runtime));
+    }
+
+    #[tokio::test]
+    async fn on_hold_stops_when_trigger_released() {
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let runtime = MacroRuntime::default();
+        let macros = vec![typed_macro(MacroType::OnHold, None)];
+
+        check_macro_execution_efficiently(vec![KEY_A], macros, tx.clone(), &runtime, false);
+        assert!(is_running(&runtime));
+
+        runtime.on_release(KEY_A, &tx);
+        assert!(!is_running(&runtime));
+    }
+
+    #[tokio::test]
+    async fn release_macro_runs_once_on_release() {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let runtime = MacroRuntime::default();
+        let macros = vec![typed_macro(MacroType::Release, None)];
+
+        // Pressing (and auto-repeating) does not run it yet.
+        check_macro_execution_efficiently(vec![KEY_A], macros.clone(), tx.clone(), &runtime, false);
+        check_macro_execution_efficiently(vec![KEY_A], macros, tx.clone(), &runtime, true);
+        tokio::time::sleep(time::Duration::from_millis(50)).await;
+        assert!(rx.try_recv().is_err());
+
+        runtime.on_release(KEY_A, &tx);
+        tokio::time::sleep(time::Duration::from_millis(50)).await;
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            rdev::EventType::KeyPress(rdev::Key::KeyA)
+        );
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            rdev::EventType::KeyRelease(rdev::Key::KeyA)
+        );
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn stop_all_stops_loops() {
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let runtime = MacroRuntime::default();
+        let macros = vec![typed_macro(MacroType::Toggle, None)];
+
+        check_macro_execution_efficiently(vec![KEY_A], macros, tx, &runtime, false);
+        assert!(is_running(&runtime));
+        runtime.stop_all();
+        assert!(!is_running(&runtime));
+    }
+
+    #[test]
+    fn macros_without_loop_count_still_load() {
+        let json = r#"{"name":"m","icon":"","sequence":[],"macro_type":"Single",
+            "trigger":{"type":"KeyPressEvent","data":[4],"allow_while_other_keys":false},
+            "active":true}"#;
+        let parsed: Macro = serde_json::from_str(json).unwrap();
+        assert_eq!(parsed.loop_count, None);
     }
 }
