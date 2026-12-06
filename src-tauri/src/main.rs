@@ -3,25 +3,21 @@
     windows_subsystem = "windows"
 )]
 
-extern crate core;
-
-use std::str::FromStr;
 use std::time;
 
 use anyhow::{Context, Error, Result};
-use byte_unit::{Byte, Unit};
 use log::*;
-use tauri::{
-    CustomMenuItem, Manager, SystemTray, SystemTrayEvent, SystemTrayMenu, SystemTrayMenuItem,
-    WindowEvent,
-};
+use tauri::menu::{MenuBuilder, MenuItem, MenuItemBuilder, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, WindowEvent, Wry};
 use tauri_plugin_log::fern::colors::{Color, ColoredLevelConfig};
+use tauri_plugin_log::{Target, TargetKind};
 
-use wooting_macro_backend::*;
 use wooting_macro_backend::config::*;
+use wooting_macro_backend::*;
 
-// This is the debug envvar you may wish to set if you want advanced access to debug info from Wootomation.
-const DEBUG_ENVVAR: &str = "MACRO_LOG_LEVEL";
+/// Maximum size of the log file before it gets rotated.
+const MAX_LOG_FILE_SIZE: u128 = 16 * 1024;
 
 #[tauri::command]
 /// Gets the application config from the current state and sends to frontend.
@@ -31,16 +27,20 @@ async fn get_config(state: tauri::State<'_, MacroBackend>) -> Result<Application
 }
 
 #[tauri::command]
-/// Gets the application config from the current state and sends to frontend.
-/// The state gets it from the config file at bootup.
+/// Saves the application config sent by the frontend.
 async fn set_config(
+    app: AppHandle,
     state: tauri::State<'_, MacroBackend>,
     config: ApplicationConfig,
 ) -> Result<(), String> {
+    let auto_start = config.auto_start;
     state
         .set_config(config)
         .await
-        .map_err(|err| err.to_string())
+        .map_err(|err| err.to_string())?;
+
+    // Apply the autostart option right away instead of only at the next launch.
+    init_autostart(&app.package_info().name, auto_start).map_err(|err| err.to_string())
 }
 
 #[tauri::command]
@@ -64,14 +64,13 @@ async fn set_macros(
 
 #[tauri::command]
 async fn is_debug() -> Result<bool, String> {
-    if let Ok(result) = std::env::var(DEBUG_ENVVAR) {
-        return Ok(
-            log::LevelFilter::from_str(result.as_str()).map_err(|err| err.to_string())?
-                >= log::LevelFilter::Debug,
-        );
-    } else {
-        Ok(false)
-    }
+    Ok(wooting_macro_backend::is_debug())
+}
+
+#[tauri::command]
+/// Application version and operating system information for the settings screen.
+async fn app_info() -> Result<AppInfo, String> {
+    Ok(wooting_macro_backend::app_info())
 }
 
 #[tauri::command]
@@ -87,172 +86,167 @@ async fn control_grabbing(
 /// Enables or disables the automatic startup of Wootomation at system start.
 fn init_autostart(app_name: &str, set_autolaunch: bool) -> Result<(), Error> {
     let current_exe = std::env::current_exe().context("current EXE not found")?;
+    let exe_path = current_exe
+        .to_str()
+        .context("the executable path is not valid UTF-8")?;
 
     let auto_start = auto_launch::AutoLaunchBuilder::new()
         .set_app_name(app_name)
-        .set_app_path(current_exe.as_path().to_str().unwrap())
+        .set_app_path(exe_path)
         .set_use_launch_agent(true)
         .build()
         .context("App name is empty, or unsupported OS is used.")?;
 
-    match set_autolaunch {
-        true => auto_start.enable()?,
-        false => {
-            if let Err(e) = auto_start.disable() {
-                match e {
-                    auto_launch::Error::Io(err) => match err.kind() {
-                        std::io::ErrorKind::NotFound => {
-                            trace!("Autostart is already removed, finished checking.");
-                        }
-                        _ => return Err(err.into()),
-                    },
-                    _ => return Err(e.into()),
-                }
+    if set_autolaunch {
+        auto_start.enable()?;
+    } else if let Err(e) = auto_start.disable() {
+        match e {
+            auto_launch::Error::Io(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                trace!("Autostart is already removed, finished checking.");
             }
+            _ => return Err(e.into()),
         }
     }
     Ok(())
 }
 
-#[tokio::main(flavor = "multi_thread", worker_threads = 10)]
+/// Tray menu entry that toggles the window, kept in state so its label can be updated.
+struct TrayToggleItem(MenuItem<Wry>);
+
+/// Shows or hides the main window and keeps the tray label in sync.
+fn set_window_visible(app: &AppHandle, visible: bool) {
+    let Some(window) = app.get_webview_window("main") else {
+        error!("Couldn't find the main window");
+        return;
+    };
+
+    let result = if visible {
+        window
+            .unminimize()
+            .and_then(|_| window.show())
+            .and_then(|_| window.set_focus())
+    } else {
+        window.hide()
+    };
+    if let Err(err) = result {
+        error!("Couldn't change window visibility: {}", err);
+    }
+
+    if let Some(item) = app.try_state::<TrayToggleItem>() {
+        let label = if visible { "Hide" } else { "Show" };
+        if let Err(err) = item.0.set_text(label) {
+            error!("Couldn't update the tray menu: {}", err);
+        }
+    }
+}
+
+fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
+    let hide_show = MenuItemBuilder::with_id("hide_show", "Hide").build(app)?;
+    let quit = MenuItemBuilder::with_id("quit", "Quit").build(app)?;
+    let menu = MenuBuilder::new(app)
+        .item(&hide_show)
+        .item(&PredefinedMenuItem::separator(app)?)
+        .item(&quit)
+        .build()?;
+
+    app.manage(TrayToggleItem(hide_show));
+
+    let mut tray = TrayIconBuilder::with_id("main-tray")
+        .tooltip("Wootomation")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "hide_show" => {
+                let visible = app
+                    .get_webview_window("main")
+                    .and_then(|window| window.is_visible().ok())
+                    .unwrap_or(false);
+                set_window_visible(app, !visible);
+            }
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                set_window_visible(tray.app_handle(), true);
+            }
+        });
+
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}
+
+/// Works around WebKitGTK rendering problems that leave the window blank or crash it on some
+/// Linux setups (Wayland, NVIDIA). Values the user has set themselves are left alone.
+#[cfg(target_os = "linux")]
+fn apply_linux_webview_workarounds() {
+    let set_default = |key: &str, value: &str| {
+        if std::env::var_os(key).is_none() {
+            std::env::set_var(key, value);
+        }
+    };
+    set_default("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    set_default("WEBKIT_DISABLE_COMPOSITING_MODE", "1");
+    if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        // NVIDIA drivers crash with "explicit sync is used, but no acquire point is set".
+        set_default("__NV_DISABLE_EXPLICIT_SYNC", "1");
+    }
+}
+
+fn main() -> Result<(), Error> {
+    // Environment variables must be set before any other threads are started.
+    #[cfg(target_os = "linux")]
+    apply_linux_webview_workarounds();
+
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(10)
+        .enable_all()
+        .build()
+        .context("unable to start the async runtime")?
+        .block_on(run())
+}
+
 /// Spawn the backend thread.
 /// Note: this doesn't work on macOS since we cannot give the thread the proper permissions
 /// (will crash on key grab/listen)
-async fn main() -> Result<(), Error> {
-    // The optionENV only takes a string literal and can't be forced to take a const of any type.
-    let log_level = std::env::var(DEBUG_ENVVAR)
-        .ok()
-        .and_then(|s| str::parse::<log::LevelFilter>(&s).ok())
-        .unwrap_or(log::LevelFilter::Info);
+async fn run() -> Result<(), Error> {
+    // Share our Tokio runtime with Tauri so commands and the backend run on the same runtime.
+    tauri::async_runtime::set(tokio::runtime::Handle::current());
+
+    let log_level = configured_log_level();
 
     MacroBackend::generate_directories().context("unable to generate config directories")?;
 
     let backend = MacroBackend::default();
 
-    #[cfg(any(target_os = "windows", target_os = "linux"))]
-    // The backend is run only on Windows and Linux, on macOS it won't work.
-    info!("Running the macro backend");
-    if let Err(e) = backend.init().await {
-        error!("Initialization error: {}", e);
-    };
-
     // Read the options from the config.
     let set_autolaunch: bool = backend.config.read().await.auto_start;
     let set_launch_minimized: bool = backend.config.read().await.minimize_at_launch;
 
-    // Set the window behaviors (add buttons to the right click tray menu).
-    let quit = CustomMenuItem::new("quit".to_string(), "Quit");
-    let hide_show = CustomMenuItem::new("hide_show".to_string(), "Hide");
-    let tray_menu = SystemTrayMenu::new()
-        .add_item(hide_show)
-        .add_native_item(SystemTrayMenuItem::Separator)
-        .add_item(quit);
-    let system_tray = SystemTray::new().with_menu(tray_menu);
+    let log_dir = LogDirPath::file_name().context("error getting log folder name")?;
 
-    // Initialize the main application
     tauri::Builder::default()
-        // State management is initialized
-        .manage(backend)
-        // This is where commands shared with frontend are passed
-        .invoke_handler(tauri::generate_handler![
-            get_macros,
-            set_macros,
-            get_config,
-            set_config,
-            control_grabbing,
-            is_debug
-        ])
-        .setup(move |app| {
-            let app_name = &app.package_info().name;
-            init_autostart(&app_name, set_autolaunch).unwrap_or_else(|err| {
-                error!("error changing the autostart options: {}", err.to_string())
-            });
-
-            Ok(())
-        })
-        .system_tray(system_tray)
-        .on_system_tray_event(|app, event| match event {
-            SystemTrayEvent::MenuItemClick { id, .. } => {
-                // get a handle to the clicked menu item
-                // note that `tray_handle` can be called anywhere,
-                // just get a `AppHandle` instance with `app.handle()` on the setup hook
-                // and move it to another function or thread
-                let item_handle = app.tray_handle().get_item(&id);
-                match id.as_str() {
-                    "hide_show" => {
-                        let window = app.get_window("main").expect("Couldn't fetch window");
-
-                        // you can also `set_selected`, `set_enabled` and `set_native_image` (macOS only).
-                        match window.is_visible().expect("Couldn't get window visibility") {
-                            true => {
-                                window.hide().expect("Couldn't hide window");
-                                item_handle
-                                    .set_title("Show")
-                                    .expect("Couldn't change system tray item to show")
-                            }
-                            false => {
-                                window.show().expect("Couldn't show window");
-                                item_handle
-                                    .set_title("Hide")
-                                    .expect("Couldn't change system tray item to hide")
-                            }
-                        }
-
-                        window.clone().on_window_event(move |window_event| {
-                            if let WindowEvent::CloseRequested { .. } = window_event {
-                                window.hide().expect("Couldn't hide window");
-                                item_handle
-                                    .set_title("Show")
-                                    .expect("Couldn't change system tray item to show");
-                            }
-                        })
-                    }
-                    "quit" => {
-                        app.exit(0);
-                    }
-
-                    _ => {}
-                }
-            }
-            SystemTrayEvent::LeftClick { .. } => {
-                let window = app.get_window("main").expect("Couldn't fetch window");
-                window.show().expect("Couldn't show window");
-                app.tray_handle()
-                    .get_item("hide_show")
-                    .set_title("Hide")
-                    .expect("Couldn't hide window");
-            }
-            _ => {}
-        })
-        .on_page_load(move |window, _| {
-            if set_launch_minimized {
-                window.hide().expect("Couldn't hide window");
-            }
-        })
-        .on_window_event(move |event| {
-            if let WindowEvent::CloseRequested { api, .. } = event.event() {
-                if ApplicationConfig::read_data()
-                    .expect("error reading config data, can't determine if app is to be terminated or hidden")
-                    .minimize_to_tray
-                {
-                    event.window().hide().expect("Couldn't hide window");
-                    api.prevent_close();
-                }
-            }
-        })
+        // Must be the first plugin so a second launch focuses the running app instead.
         .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
             info!("{}, {argv:?}, {cwd}", app.package_info().name);
-
-            let window = app.get_window("main").expect("Couldn't fetch window");
-
-            window.show().expect("Couldn't show window");
-            window.set_focus().expect("Couldn't focus window");
-
-            app.emit_all("single-instance", ())
-                .expect("Couldn't re-focus opened instance.");
+            set_window_visible(app, true);
+            if let Err(err) = app.emit("single-instance", ()) {
+                error!(
+                    "Couldn't notify the frontend about a second instance: {}",
+                    err
+                );
+            }
         }))
         .plugin(
-            tauri_plugin_log::Builder::default()
+            tauri_plugin_log::Builder::new()
                 .level(log_level)
                 .format(|out, message, record| {
                     out.finish(format_args!(
@@ -271,16 +265,71 @@ async fn main() -> Result<(), Error> {
                         .debug(Color::Magenta)
                         .trace(Color::White),
                 )
-                .max_file_size(Byte::from_f64_with_unit(16_f64, Unit::KiB).unwrap().into())
+                .max_file_size(MAX_LOG_FILE_SIZE)
                 .targets([
-                    tauri_plugin_log::LogTarget::Folder(
-                        LogDirPath::file_name().expect("error getting log folder name"),
-                    ),
-                    tauri_plugin_log::LogTarget::Stdout,
-                    tauri_plugin_log::LogTarget::Webview,
+                    Target::new(TargetKind::Folder {
+                        path: log_dir,
+                        file_name: None,
+                    }),
+                    Target::new(TargetKind::Stdout),
+                    Target::new(TargetKind::Webview),
                 ])
                 .build(),
         )
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        // State management is initialized
+        .manage(backend)
+        // This is where commands shared with frontend are passed
+        .invoke_handler(tauri::generate_handler![
+            get_macros,
+            set_macros,
+            get_config,
+            set_config,
+            control_grabbing,
+            is_debug,
+            app_info
+        ])
+        .setup(move |app| {
+            let app_name = app.package_info().name.clone();
+            init_autostart(&app_name, set_autolaunch)
+                .unwrap_or_else(|err| error!("error changing the autostart options: {}", err));
+
+            // Start grabbing input only once logging is set up, so startup errors (such as
+            // missing permissions for /dev/input on Linux) end up in the log.
+            // The backend is run only on Windows and Linux, on macOS it won't work.
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                info!("Running the macro backend");
+                if let Err(e) = handle.state::<MacroBackend>().init().await {
+                    error!("Initialization error: {}", e);
+                }
+            });
+
+            setup_tray(app)?;
+
+            if set_launch_minimized {
+                set_window_visible(app.handle(), false);
+            }
+
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                let minimize_to_tray = window
+                    .app_handle()
+                    .state::<MacroBackend>()
+                    .config
+                    .try_read()
+                    .map(|config| config.minimize_to_tray)
+                    .unwrap_or(true);
+
+                if minimize_to_tray {
+                    api.prevent_close();
+                    set_window_visible(window.app_handle(), false);
+                }
+            }
+        })
         .run(tauri::generate_context!())
         .context("error while running tauri application")?;
 

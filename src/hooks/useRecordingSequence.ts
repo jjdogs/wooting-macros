@@ -6,9 +6,9 @@ import {
 } from '../constants/HIDmap'
 import { webButtonLookup } from '../constants/MouseMap'
 import { Keypress, MousePressAction } from '../types'
-import { error } from 'tauri-plugin-log'
+import { error } from '@tauri-apps/plugin-log'
 import { useToast } from '@chakra-ui/react'
-import { invoke } from '@tauri-apps/api'
+import { invoke } from '@tauri-apps/api/core'
 
 export default function useRecordingSequence(
   onItemChanged: (

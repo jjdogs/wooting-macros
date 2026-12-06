@@ -13,7 +13,7 @@ import {
   useColorModeValue,
   VStack
 } from '@chakra-ui/react'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo } from 'react'
 import { useApplicationContext } from '../../contexts/applicationContext'
 import { useSelectedCollection } from '../../contexts/selectors'
 import { ViewState } from '../../constants/enums'
@@ -38,6 +38,7 @@ export default function MacroList({ searchValue }: Props) {
   } = useApplicationContext()
   const currentCollection = useSelectedCollection()
   const shadowColour = useColorModeValue('md', 'white-md')
+  const mainBgColour = useMainBgColour()
 
   const matchingMacros = useMemo(() => {
     const newMatchingMacros: { macro: Macro; collection: Collection }[] = []
@@ -117,7 +118,7 @@ export default function MacroList({ searchValue }: Props) {
                   w="full"
                   minH="202px"
                   h="full"
-                  bg={useMainBgColour()}
+                  bg={mainBgColour}
                   boxShadow={shadowColour}
                   rounded="md"
                   p={3}

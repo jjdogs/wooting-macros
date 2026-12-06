@@ -1,8 +1,8 @@
-import { shell } from '@tauri-apps/api'
+import { openUrl } from '@tauri-apps/plugin-opener'
 
 export const openDiscordLink = () => {
-  shell.open('https://discord.gg/wooting')
+  openUrl('https://discord.gg/wooting')
 }
 export const openGithubLink = () => {
-  shell.open('https://github.com/WootingKb/wooting-macros')
+  openUrl('https://github.com/WootingKb/wooting-macros')
 }

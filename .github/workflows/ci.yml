@@ -1,0 +1,33 @@
+name: 'ci'
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            src-tauri
+            wooting-macro-backend
+      - name: install linux deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev libevdev-dev libxdo-dev
+      - name: frontend lint and build
+        run: corepack enable && yarn install && yarn lint && yarn build
+      - name: backend tests
+        working-directory: wooting-macro-backend
+        run: cargo test && cargo clippy
+      - name: app check
+        working-directory: src-tauri
+        run: cargo clippy

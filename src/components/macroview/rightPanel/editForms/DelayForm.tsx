@@ -6,7 +6,6 @@ import {
   HStack,
   Input,
   Text,
-  useColorModeValue,
   useToast,
   VStack
 } from '@chakra-ui/react'
@@ -32,8 +31,6 @@ export default function DelayForm({
     config.config.DefaultDelayValue
   )
   const { updateElement } = useMacroContext()
-  const bg = useColorModeValue('primary-light.50', 'primary-dark.700')
-  const kebabColour = useColorModeValue('primary-light.500', 'primary-dark.500')
   const toast = useToast()
 
   useEffect(() => {

@@ -1,5 +1,5 @@
 import { useColorMode, useToast } from '@chakra-ui/react'
-import { invoke } from '@tauri-apps/api'
+import { invoke } from '@tauri-apps/api/core'
 import {
   createContext,
   ReactNode,
@@ -10,9 +10,9 @@ import {
   useState
 } from 'react'
 import { ApplicationConfig, SettingsState } from '../types'
-import { error } from 'tauri-plugin-log'
-import { DefaultDelayDelay } from "../constants";
-import { updateSettings } from "../constants/utils";
+import { error } from '@tauri-apps/plugin-log'
+import { DefaultDelayDelay } from '../constants'
+import { updateSettings } from '../constants/utils'
 
 type SettingsProviderProps = { children: ReactNode }
 

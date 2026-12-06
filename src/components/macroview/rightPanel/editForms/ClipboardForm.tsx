@@ -4,8 +4,7 @@ import {
   HStack,
   Text,
   Textarea,
-  useColorMode,
-  useColorModeValue
+  useColorMode
 } from '@chakra-ui/react'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useMacroContext } from '../../../../contexts/macroContext'
@@ -28,8 +27,6 @@ export default function ClipboardForm({
   const [showEmojiPicker, setShowEmojiPicker] = useState(false)
   const { updateElement } = useMacroContext()
   const { colorMode } = useColorMode()
-  const bg = useColorModeValue('primary-light.50', 'primary-dark.700')
-  const kebabColour = useColorModeValue('primary-light.500', 'primary-dark.500')
 
   useEffect(() => {
     if (

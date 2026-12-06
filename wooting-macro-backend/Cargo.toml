@@ -11,7 +11,6 @@ publish = false
 [dependencies]
 serde_json = "1.0"
 serde = { version = "1.0", features = ["derive", "rc"] }
-tauri = { version = "1.5", features = ["api-all", "icon-png", "system-tray"] }
 rdev = { git = "https://github.com/medzernik/rdev", branch = "main", features = ["evdev-rs", "serialize", "serde", "epoll", "inotify", "unstable_grab"] }
 halfbrown = { version = "0.2", features = ["serde"] }
 lazy_static = "1.4"
@@ -30,7 +29,9 @@ anyhow = "1.0"
 log = "0.4"
 env_logger = "0.11"
 rayon = "1.8"
-url = "2.5"
+url = { version = "2.5", features = ["serde"] }
+os_info = { version = "3", default-features = false }
+
 
 [profile.release]
 lto = true
