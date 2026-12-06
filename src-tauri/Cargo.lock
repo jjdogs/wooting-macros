@@ -6345,7 +6345,7 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 
 [[package]]
 name = "wooting-macro-backend"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "anyhow",
  "copypasta",
@@ -6373,7 +6373,7 @@ dependencies = [
 
 [[package]]
 name = "wooting-macros"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "anyhow",
  "auto-launch",

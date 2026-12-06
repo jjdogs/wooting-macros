@@ -17,6 +17,32 @@ export default function PatchNotesPanel() {
   return (
     <VStack w="full" spacing={4}>
       <Text w="full" fontWeight="bold" fontSize="sm">
+        December 2026, v. 1.2.1
+      </Text>
+      <VStack w="full">
+        <Heading w="full" size="lg" textColor={whatsNewTextColour}>
+          What's New
+        </Heading>
+        <UnorderedList
+          w="full"
+          px="8"
+          spacing={2}
+          textColor={textColour}
+          fontWeight="semibold"
+        >
+          <ListItem>
+            <Text
+              as="span"
+              fontFamily="Montserrat"
+              textColor={highlightedTextColour}
+            >
+              Scroll wheel.&nbsp;
+            </Text>
+            Scroll Up and Scroll Down can be used in macros and as triggers.
+          </ListItem>
+        </UnorderedList>
+      </VStack>
+      <Text w="full" fontWeight="bold" fontSize="sm">
         December 2026, v. 1.2
       </Text>
       <VStack w="full">
