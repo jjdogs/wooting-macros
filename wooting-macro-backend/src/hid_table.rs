@@ -38,6 +38,8 @@ impl From<&MouseButton> for Button {
             MouseButton::Middle => Button::Middle,
             MouseButton::Mouse4 => Button::Forward,
             MouseButton::Mouse5 => Button::Backward,
+            // The scroll wheel is not a button; wheel actions are sent as scroll events instead.
+            MouseButton::WheelUp | MouseButton::WheelDown => Button::Unknown(0),
         }
     }
 }
@@ -50,6 +52,8 @@ impl From<&MouseButton> for u32 {
             MouseButton::Middle => 0x103,
             MouseButton::Mouse4 => 0x104,
             MouseButton::Mouse5 => 0x105,
+            MouseButton::WheelUp => 0x106,
+            MouseButton::WheelDown => 0x107,
         }
     }
 }

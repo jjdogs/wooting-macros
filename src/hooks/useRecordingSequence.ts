@@ -4,11 +4,15 @@ import {
   webCodeLocationHidEncode,
   webCodeLocationHIDLookup
 } from '../constants/HIDmap'
-import { webButtonLookup } from '../constants/MouseMap'
+import { webButtonLookup, wheelButtonFromEvent } from '../constants/MouseMap'
+import { DefaultMouseDelay } from '../constants'
 import { Keypress, MousePressAction } from '../types'
 import { error } from '@tauri-apps/plugin-log'
 import { useToast } from '@chakra-ui/react'
 import { invoke } from '@tauri-apps/api/core'
+
+/** Minimum time (ms) between two recorded scroll steps in the same direction. */
+const WHEEL_RECORD_INTERVAL = 50
 
 export default function useRecordingSequence(
   onItemChanged: (
@@ -149,12 +153,49 @@ export default function useRecordingSequence(
     [eventType, item, onItemChanged, prevTimestamp]
   )
 
+  const addWheel = useCallback(
+    (event: WheelEvent) => {
+      const enumVal = wheelButtonFromEvent(event)
+      if (enumVal === undefined) {
+        return
+      }
+      event.preventDefault()
+      event.stopPropagation()
+
+      // Touchpads and smooth-scrolling wheels send many small events; record at most one
+      // scroll step per WHEEL_RECORD_INTERVAL in the same direction.
+      const timeDiff = Math.round(event.timeStamp - prevTimestamp)
+      if (
+        item !== undefined &&
+        'button' in item &&
+        item.button === enumVal &&
+        timeDiff < WHEEL_RECORD_INTERVAL
+      ) {
+        return
+      }
+
+      setPrevTimestamp(event.timeStamp)
+      setPrevEventType(eventType)
+      setPrevItem(item)
+
+      const scroll: MousePressAction = {
+        type: 'DownUp',
+        button: enumVal,
+        duration: DefaultMouseDelay
+      }
+      setItem(scroll)
+      onItemChanged(scroll, item, timeDiff, false)
+    },
+    [eventType, item, onItemChanged, prevTimestamp]
+  )
+
   useEffect(() => {
     if (!recording) {
       return
     }
 
     window.addEventListener('keydown', addKeypress, false)
+    window.addEventListener('wheel', addWheel, { passive: false })
     window.addEventListener('mousedown', addMousepress, false)
     window.addEventListener('keyup', addKeypress, false)
     window.addEventListener('mouseup', addMousepress, false)
@@ -169,13 +210,14 @@ export default function useRecordingSequence(
       window.removeEventListener('mousedown', addMousepress, false)
       window.removeEventListener('keyup', addKeypress, false)
       window.removeEventListener('mouseup', addMousepress, false)
+      window.removeEventListener('wheel', addWheel)
       invoke<void>('control_grabbing', { frontendBool: true }).catch(
         (e: string) => {
           error(e)
         }
       )
     }
-  }, [recording, addKeypress, addMousepress])
+  }, [recording, addKeypress, addMousepress, addWheel])
 
   return {
     recording,

@@ -5,7 +5,7 @@ import {
   webCodeLocationHidEncode,
   webCodeLocationHIDLookup
 } from '../constants/HIDmap'
-import { webButtonLookup } from '../constants/MouseMap'
+import { webButtonLookup, wheelButtonFromEvent } from '../constants/MouseMap'
 import { checkIfKeyShouldContinueTriggerRecording } from '../constants/utils'
 import { error } from '@tauri-apps/plugin-log'
 import { invoke } from '@tauri-apps/api/core'
@@ -95,6 +95,21 @@ export default function useRecordingTrigger(
     [setItems, stopRecording]
   )
 
+  const addWheel = useCallback(
+    (event: WheelEvent) => {
+      const enumVal = wheelButtonFromEvent(event)
+      if (enumVal === undefined) {
+        return
+      }
+      event.preventDefault()
+      event.stopPropagation()
+
+      setItems([enumVal])
+      stopRecording()
+    },
+    [setItems, stopRecording]
+  )
+
   useEffect(() => {
     if (!recording) {
       return
@@ -102,6 +117,10 @@ export default function useRecordingTrigger(
 
     window.addEventListener('keydown', addKeypress, true)
     window.addEventListener('mousedown', addMousepress, true)
+    window.addEventListener('wheel', addWheel, {
+      capture: true,
+      passive: false
+    })
     invoke<void>('control_grabbing', { frontendBool: false }).catch((e) => {
       error(e)
       toast({
@@ -116,6 +135,7 @@ export default function useRecordingTrigger(
     return () => {
       window.removeEventListener('keydown', addKeypress, true)
       window.removeEventListener('mousedown', addMousepress, true)
+      window.removeEventListener('wheel', addWheel, true)
       invoke<void>('control_grabbing', { frontendBool: true }).catch((e) => {
         error(e)
         toast({
@@ -127,7 +147,7 @@ export default function useRecordingTrigger(
         })
       })
     }
-  }, [recording, addKeypress, addMousepress, toast])
+  }, [recording, addKeypress, addMousepress, addWheel, toast])
 
   return {
     recording,

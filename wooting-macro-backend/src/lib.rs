@@ -177,6 +177,11 @@ impl Macro {
         }
     }
 
+    /// Whether the trigger is a scroll wheel direction (which has no release).
+    fn is_wheel_triggered(&self) -> bool {
+        matches!(&self.trigger, TriggerEventType::MouseEvent { data } if data.wheel_delta().is_some())
+    }
+
     /// Releases every key and mouse button the sequence may hold down.
     /// Used when a looping macro is stopped mid-sequence so nothing stays stuck.
     fn release_held_inputs(&self, send_channel: &UnboundedSender<rdev::EventType>) {
@@ -193,7 +198,9 @@ impl Macro {
                     data: mouse::MouseAction::Press { data },
                 } => match data {
                     mouse::MousePressAction::Down { button }
-                    | mouse::MousePressAction::DownUp { button, .. } => {
+                    | mouse::MousePressAction::DownUp { button, .. }
+                        if button.wheel_delta().is_none() =>
+                    {
                         rdev::EventType::ButtonRelease(button.into())
                     }
                     _ => continue,
@@ -465,6 +472,17 @@ fn execute_macro(
 
             // Only the last trigger key is released physically; modifiers get lifted by the app itself
             let stop_key = macros.release_key();
+
+            // A scroll wheel notch can't be held, so it just runs the macro once.
+            if macros.is_wheel_triggered() {
+                drop(active);
+                let single = Macro {
+                    macro_type: MacroType::Single,
+                    ..macros
+                };
+                execute_macro(single, channel, runtime, is_repeat);
+                return;
+            }
 
             info!("\nSTARTING ONHOLD MACRO: {:#?}", macros.name);
             active.insert(key, spawn_macro_loop(macros, channel, stop_key));
@@ -799,7 +817,40 @@ impl MacroBackend {
                             Some(event)
                         }
                         rdev::EventType::MouseMove { .. } => Some(event),
-                        rdev::EventType::Wheel { .. } => Some(event),
+                        rdev::EventType::Wheel { delta_y, .. } => {
+                            let Some(wheel) = mouse::MouseButton::from_wheel_delta(delta_y) else {
+                                return Some(event);
+                            };
+                            let hid: u32 = (&wheel).into();
+
+                            let check_these_macros = inner_triggers
+                                .blocking_read()
+                                .get(&hid)
+                                .cloned()
+                                .unwrap_or_default();
+                            if check_these_macros.is_empty() {
+                                return Some(event);
+                            }
+
+                            debug!("Wheel scrolled: {:?}", wheel);
+                            let should_grab = check_macro_execution_efficiently(
+                                vec![hid],
+                                check_these_macros,
+                                schan_execute.clone(),
+                                &inner_runtime,
+                                false,
+                            );
+                            // A scroll notch is pressed and released at once, so Release macros
+                            // run now.
+                            inner_runtime.on_release(hid, &schan_execute);
+
+                            // Matched scrolls are consumed so the page doesn't scroll as well.
+                            if should_grab {
+                                None
+                            } else {
+                                Some(event)
+                            }
+                        }
                     }
                 } else {
                     Some(event)
@@ -1105,5 +1156,108 @@ mod tests {
             "active":true}"#;
         let parsed: Macro = serde_json::from_str(json).unwrap();
         assert_eq!(parsed.loop_count, None);
+    }
+
+    fn wheel_action(press: mouse::MousePressAction) -> ActionEventType {
+        ActionEventType::MouseEventAction {
+            data: mouse::MouseAction::Press { data: press },
+        }
+    }
+
+    #[tokio::test]
+    async fn wheel_actions_scroll_one_notch() {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let macros = Macro {
+            sequence: vec![
+                wheel_action(mouse::MousePressAction::DownUp {
+                    button: mouse::MouseButton::WheelUp,
+                    duration: 20,
+                }),
+                wheel_action(mouse::MousePressAction::Down {
+                    button: mouse::MouseButton::WheelDown,
+                }),
+                // A wheel "release" does nothing.
+                wheel_action(mouse::MousePressAction::Up {
+                    button: mouse::MouseButton::WheelDown,
+                }),
+            ],
+            ..key_macro(vec![KEY_A], KEY_A)
+        };
+        for action in &macros.sequence {
+            if let ActionEventType::MouseEventAction { data } = action {
+                data.execute(tx.clone()).await.unwrap();
+            }
+        }
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            rdev::EventType::Wheel {
+                delta_x: 0,
+                delta_y: 1
+            }
+        );
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            rdev::EventType::Wheel {
+                delta_x: 0,
+                delta_y: -1
+            }
+        );
+        assert!(rx.try_recv().is_err());
+
+        // Stopping a loop must not try to "release" the wheel.
+        macros.release_held_inputs(&tx);
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn wheel_trigger_matches_and_on_hold_runs_once() {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let runtime = MacroRuntime::default();
+        let macros = vec![Macro {
+            macro_type: MacroType::OnHold,
+            trigger: TriggerEventType::MouseEvent {
+                data: mouse::MouseButton::WheelDown,
+            },
+            ..key_macro(vec![KEY_A], KEY_A)
+        }];
+
+        let hid: u32 = (&mouse::MouseButton::WheelDown).into();
+        assert_eq!(hid, 0x107);
+        assert!(check_macro_execution_efficiently(
+            vec![hid],
+            macros,
+            tx,
+            &runtime,
+            false
+        ));
+        assert!(!is_running(&runtime));
+
+        tokio::time::sleep(time::Duration::from_millis(50)).await;
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            rdev::EventType::KeyPress(rdev::Key::KeyA)
+        );
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            rdev::EventType::KeyRelease(rdev::Key::KeyA)
+        );
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn wheel_buttons_serialize_as_numbers() {
+        assert_eq!(
+            serde_json::to_string(&mouse::MouseButton::WheelUp).unwrap(),
+            "262"
+        );
+        assert_eq!(
+            serde_json::from_str::<mouse::MouseButton>("263").unwrap(),
+            mouse::MouseButton::WheelDown
+        );
+        assert_eq!(
+            mouse::MouseButton::from_wheel_delta(3),
+            Some(mouse::MouseButton::WheelUp)
+        );
+        assert_eq!(mouse::MouseButton::from_wheel_delta(0), None);
     }
 }
