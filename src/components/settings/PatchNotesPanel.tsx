@@ -17,6 +17,67 @@ export default function PatchNotesPanel() {
   return (
     <VStack w="full" spacing={4}>
       <Text w="full" fontWeight="bold" fontSize="sm">
+        December 2026, v. 1.2
+      </Text>
+      <VStack w="full">
+        <Heading w="full" size="lg" textColor={whatsNewTextColour}>
+          What's New
+        </Heading>
+        <UnorderedList
+          w="full"
+          px="8"
+          spacing={2}
+          textColor={textColour}
+          fontWeight="semibold"
+        >
+          <ListItem>
+            <Text
+              as="span"
+              fontFamily="Montserrat"
+              textColor={highlightedTextColour}
+            >
+              Macro types.&nbsp;
+            </Text>
+            Macros can now repeat until triggered again (Toggle), repeat while
+            the trigger is held (On Hold), or run when the trigger is released
+            (Release). Repeating macros can run forever or a set number of
+            times.
+          </ListItem>
+          <ListItem>
+            <Text
+              as="span"
+              fontFamily="Montserrat"
+              textColor={highlightedTextColour}
+            >
+              Paste Text keeps your clipboard.&nbsp;
+            </Text>
+            After pasting text, whatever you had copied before is put back.
+          </ListItem>
+          <ListItem>
+            <Text
+              as="span"
+              fontFamily="Montserrat"
+              textColor={highlightedTextColour}
+            >
+              Linux fixes.&nbsp;
+            </Text>
+            Fixed the blank window, slowdowns and memory growth some Linux users
+            saw, and the app now builds on current distributions.
+          </ListItem>
+          <ListItem>
+            <Text
+              as="span"
+              fontFamily="Montserrat"
+              textColor={highlightedTextColour}
+            >
+              Bugfixes.&nbsp;
+            </Text>
+            Fixed crashes on unknown keys, startup errors not being logged, and
+            Launch on startup only applying after a restart.
+          </ListItem>
+        </UnorderedList>
+      </VStack>
+      <Text w="full" fontWeight="bold" fontSize="sm">
         December 21st, 2023, v. 1.1
       </Text>
       <VStack w="full">
