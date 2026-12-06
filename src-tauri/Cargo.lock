@@ -6368,6 +6368,7 @@ dependencies = [
  "tokio",
  "tokio-serde",
  "url",
+ "winapi",
 ]
 
 [[package]]

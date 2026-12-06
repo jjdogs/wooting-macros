@@ -18,6 +18,7 @@ import { ActionEventType } from '../../../../types'
 import {
   DownArrowIcon,
   DownUpArrowsIcon,
+  MouseIcon,
   KebabVertical,
   UpArrowIcon
 } from '../../../icons'
@@ -26,6 +27,7 @@ import {
   getElementDisplayString
 } from '../../../../constants/utils'
 import { KeyType } from '../../../../constants/enums'
+import { isWheelButton } from '../../../../constants/MouseMap'
 
 interface Props {
   id: number
@@ -73,7 +75,9 @@ export default function SortableItem({ id, element, recording }: Props) {
           return <UpArrowIcon />
         }
       case 'MouseEventAction':
-        if (element.data.data.type === 'DownUp') {
+        if (isWheelButton(element.data.data.button)) {
+          return <MouseIcon />
+        } else if (element.data.data.type === 'DownUp') {
           return <DownUpArrowsIcon />
         } else if (element.data.data.type === 'Down') {
           return <DownArrowIcon />
@@ -181,7 +185,8 @@ export default function SortableItem({ id, element, recording }: Props) {
             </Box>
           )}
         {element.type === 'MouseEventAction' &&
-          element.data.data.type === 'DownUp' && (
+          element.data.data.type === 'DownUp' &&
+          !isWheelButton(element.data.data.button) && (
             <Box
               h="32px"
               w="fit-content"

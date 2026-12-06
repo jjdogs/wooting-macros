@@ -13,7 +13,7 @@ import {
 import React, { useCallback, useEffect, useState } from 'react'
 import { useMacroContext } from '../../../../contexts/macroContext'
 import { KeyType } from '../../../../constants/enums'
-import { mouseEnumLookup } from '../../../../constants/MouseMap'
+import { isWheelButton, mouseEnumLookup } from '../../../../constants/MouseMap'
 import {
   DownArrowIcon,
   DownUpArrowsIcon,
@@ -173,6 +173,21 @@ export default function MousePressForm({
     }
     updateElement(temp, selectedElementId)
   }, [toast, selectedElement, updateElement, selectedElementId])
+
+  if (isWheelButton(selectedElement.data.data.button)) {
+    return (
+      <>
+        <Text w="full" fontWeight="semibold" fontSize={['sm', 'md']}>
+          {headingText}
+        </Text>
+        <Divider />
+        <Text w="full" fontSize={['xs', 'sm', 'md']}>
+          Scrolls the mouse wheel by one step. Add it several times to scroll
+          further.
+        </Text>
+      </>
+    )
+  }
 
   return (
     <>

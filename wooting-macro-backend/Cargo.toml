@@ -35,3 +35,6 @@ os_info = { version = "3", default-features = false }
 
 [profile.release]
 lto = true
+
+[target.'cfg(windows)'.dependencies]
+winapi = { version = "0.3", features = ["winuser"] }

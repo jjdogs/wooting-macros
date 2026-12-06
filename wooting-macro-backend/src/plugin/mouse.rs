@@ -29,6 +29,28 @@ pub enum MouseButton {
     Middle = 0x103,
     Mouse4 = 0x104,
     Mouse5 = 0x105,
+    WheelUp = 0x106,
+    WheelDown = 0x107,
+}
+
+impl MouseButton {
+    /// Scroll amount (one notch) for the scroll wheel "buttons", `None` for real buttons.
+    pub fn wheel_delta(&self) -> Option<i64> {
+        match self {
+            MouseButton::WheelUp => Some(1),
+            MouseButton::WheelDown => Some(-1),
+            _ => None,
+        }
+    }
+
+    /// The scroll wheel "button" for a vertical scroll event, if it scrolls at all.
+    pub fn from_wheel_delta(delta_y: i64) -> Option<MouseButton> {
+        match delta_y {
+            d if d > 0 => Some(MouseButton::WheelUp),
+            d if d < 0 => Some(MouseButton::WheelDown),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Hash, Eq)]
@@ -46,6 +68,16 @@ impl MouseAction {
     pub async fn execute(&self, send_channel: UnboundedSender<rdev::EventType>) -> Result<()> {
         match &self {
             MouseAction::Press { data } => match data {
+                // The scroll wheel has no press or release: a press scrolls one notch.
+                MousePressAction::Down { button } | MousePressAction::DownUp { button, .. }
+                    if button.wheel_delta().is_some() =>
+                {
+                    send_channel.send(rdev::EventType::Wheel {
+                        delta_x: 0,
+                        delta_y: button.wheel_delta().unwrap_or_default(),
+                    })?;
+                }
+                MousePressAction::Up { button } if button.wheel_delta().is_some() => {}
                 MousePressAction::Down { button } => {
                     send_channel.send(rdev::EventType::ButtonPress(button.into()))?;
                 }
